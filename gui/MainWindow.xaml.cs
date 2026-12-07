@@ -53,6 +53,11 @@ public partial class MainWindow : Window
     private TreeItem? _treeRoot;
     private readonly Dictionary<int, TreeItem> _treeIndex = new();
 
+    // Normalized path the user asked to scan. Delete checks use it as the
+    // boundary instead of trusting the tree's root label, which for an $MFT
+    // subdirectory scan is a relative path somewhere under the volume root.
+    private string _scanRoot = string.Empty;
+
     private int _current = -1;
     private int _selected = -1;
     private bool _busy;
@@ -374,6 +379,16 @@ public partial class MainWindow : Window
             StatusText.Text = Strings.PathMissing(path);
             return;
         }
+        string scanRoot;
+        try
+        {
+            scanRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = Strings.InvalidPath(ex.Message);
+            return;
+        }
 
         _busy = true;
         _scanCts = new CancellationTokenSource();
@@ -401,7 +416,18 @@ public partial class MainWindow : Window
             }
 
             var store = NodeStore.Load(outcome.TreeFile, logical);
+            // Tie the tree to the path the user typed: a replaced export could
+            // otherwise claim a different root for path-based actions.
+            var reportedRoot = store.PathOf(store.Root);
+            if (!Path.IsPathFullyQualified(reportedRoot) ||
+                !string.Equals(Path.TrimEndingDirectorySeparator(reportedRoot), scanRoot,
+                               StringComparison.OrdinalIgnoreCase))
+            {
+                StatusText.Text = Strings.ScanFailed(Strings.TreeRootMismatch(reportedRoot));
+                return;
+            }
             _store = store;
+            _scanRoot = scanRoot;
             _current = store.Root;
             _selected = -1;
             _brushes.Clear();
@@ -998,12 +1024,32 @@ public partial class MainWindow : Window
         menu.Items.Add(MenuItemFor(Strings.MenuCopyName, "\uE8C8", () => CopyText(name)));
         menu.Items.Add(new Separator());
 
-        var delete = MenuItemFor(Strings.MenuDelete, "\uE74D", () => DeletePath(path));
+        var delete = MenuItemFor(Strings.MenuDelete, "\uE74D", () => DeletePath(node));
         delete.IsEnabled = node != _current && node != _store.Root;
         menu.Items.Add(delete);
 
         menu.Items.Add(MenuItemFor(Strings.MenuProperties, "\uE946", () => ShowProperties(path)));
         return menu;
+    }
+
+    private static readonly string[] RunnableExtensions =
+    [
+        ".exe", ".com", ".bat", ".cmd", ".msi", ".msp", ".lnk", ".url", ".ps1", ".vbs",
+        ".vbe", ".js", ".jse", ".wsf", ".wsh", ".scr", ".hta", ".reg", ".msc", ".cpl",
+        ".jar", ".application",
+    ];
+
+    /// <summary>
+    /// Opening a file goes through the shell, so a hostile shortcut in a scanned
+    /// folder would run code on a single click. Ask before doing that.
+    /// </summary>
+    private bool ConfirmLaunch(string path)
+    {
+        var ext = Path.GetExtension(path);
+        if (!RunnableExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase)) return true;
+        return MessageBox.Show(this, Strings.LaunchConfirm(path), Strings.ConfirmTitle,
+                               MessageBoxButton.OKCancel, MessageBoxImage.Warning) ==
+               MessageBoxResult.OK;
     }
 
     private void OpenItem(int node)
@@ -1015,9 +1061,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        var path = _store.PathOf(node);
+        if (!ConfirmLaunch(path)) return;
         try
         {
-            Process.Start(new ProcessStartInfo(_store.PathOf(node)) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
@@ -1066,8 +1114,8 @@ public partial class MainWindow : Window
         string root;
         try
         {
-            full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);
-            root = Path.GetFullPath(_store.PathOf(_store.Root)).TrimEnd(Path.DirectorySeparatorChar);
+            full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            root = _scanRoot;
         }
         catch (Exception ex)
         {
@@ -1086,7 +1134,7 @@ public partial class MainWindow : Window
             return false;
         }
 
-        var prefix = root + Path.DirectorySeparatorChar;
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
         if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         {
             reason = Strings.OutsideRoot;
@@ -1102,13 +1150,29 @@ public partial class MainWindow : Window
         return true;
     }
 
-    private void DeletePath(string path)
+    private void DeletePath(int node)
     {
+        if (_store is null) return;
+
+        // Deleting a junction or symlink could act on its target; leave those to
+        // Explorer where the shell shows exactly what will be removed.
+        if ((_store.Flags(node) & NodeStore.FlagReparse) != 0)
+        {
+            StatusText.Text = Strings.NotDeleted(Strings.CannotDeleteReparse);
+            return;
+        }
+
+        var path = _store.PathOf(node);
         if (!TryValidateDeleteTarget(path, out var reason))
         {
             StatusText.Text = Strings.NotDeleted(reason);
             return;
         }
+
+        var answer = MessageBox.Show(this, Strings.DeleteConfirm(path, Fmt.Size(_store.Size(node))),
+                                     Strings.ConfirmTitle, MessageBoxButton.OKCancel,
+                                     MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.OK) return;
 
         try
         {

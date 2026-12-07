@@ -104,7 +104,7 @@ build.bat         :: Build size.exe (Release, static CRT)
 build.bat gui     :: Build the WPF GUI
 build.bat asan    :: Build an AddressSanitizer version for debugging
 test.bat          :: Build and run the CLI unit tests
-pack.bat          :: Build and package Size-1.1.0-win-x64.zip
+pack.bat          :: Build and package Size-<version>-win-x64.zip
 ```
 
 The CLI can also be built with CMake, and the tests run through CTest:
@@ -147,8 +147,13 @@ pack.bat        Release packaging script
 
 ## Notes
 
-- On first run, SmartScreen may warn that the app is unsigned. Choose **More info → Run anyway**.
-- Deletions go to the Recycle Bin, so accidental removals can be restored.
+- Releases are not code-signed yet, so SmartScreen may warn. Check the archive first with
+  `Get-FileHash .\Size-*-win-x64.zip -Algorithm SHA256` and compare it with the value in the
+  release notes before choosing **More info → Run anyway**.
+- Reports (text, JSON, CSV, HTML) contain absolute paths and user names. Review them before
+  sharing them or posting a screenshot.
+- Deletions go to the Recycle Bin, so accidental removals can be restored. Opening a file uses
+  its shell association; the GUI asks first for executables and shortcuts.
 - GUI settings are stored in `%APPDATA%\SizeGui\settings.json`; delete that file to restore defaults.
 - On systems older than Windows 11 22H2, Mica is unavailable and the GUI falls back to a solid background.
 

@@ -88,8 +88,7 @@ std::unordered_map<std::string, FileEntry> collect_files(const Tree& t, u32 root
 }  // namespace
 
 bool save_snapshot(const Tree& t, u32 root, const std::string& path, std::string& err) {
-    FILE* f = nullptr;
-    fopen_s(&f, path.c_str(), "wb");
+    FILE* f = open_file_utf8(path, L"wb");
     if (!f) {
         err = std::string(tr("cannot write ", "无法写入 ")) + path;
         return false;
@@ -151,8 +150,7 @@ bool save_snapshot(const Tree& t, u32 root, const std::string& path, std::string
 }
 
 bool load_snapshot(const std::string& path, Tree& tree, u32& root, std::string& err) {
-    FILE* f = nullptr;
-    fopen_s(&f, path.c_str(), "rb");
+    FILE* f = open_file_utf8(path, L"rb");
     if (!f) {
         err = std::string(tr("cannot open ", "无法打开 ")) + path;
         return false;

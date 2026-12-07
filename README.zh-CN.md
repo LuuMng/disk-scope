@@ -104,7 +104,7 @@ build.bat         :: 构建命令行 size.exe（Release，静态 CRT）
 build.bat gui     :: 构建图形界面
 build.bat asan    :: 构建 AddressSanitizer 版本，用于调试
 test.bat          :: 构建并运行命令行单元测试
-pack.bat          :: 构建并打包为 Size-1.1.0-win-x64.zip
+pack.bat          :: 构建并打包为 Size-<version>-win-x64.zip
 ```
 
 也可以用 CMake 构建命令行部分，并通过 CTest 运行测试：
@@ -147,8 +147,10 @@ pack.bat        发布打包脚本
 
 ## 注意事项
 
-- 首次运行可能被 SmartScreen 提示（未签名），选择“更多信息 → 仍要运行”
-- 删除操作走回收站，误删可从回收站还原
+- 发布包尚未代码签名，可能被 SmartScreen 拦截。先运行
+  `Get-FileHash .\Size-*-win-x64.zip -Algorithm SHA256`，与发布说明里的校验值比对，再决定是否选择“更多信息 → 仍要运行”
+- 报告（text、JSON、CSV、HTML）包含绝对路径与用户名，分享报告或截图前请自行确认
+- 删除操作走回收站，误删可从回收站还原；打开文件走系统关联，可执行文件与快捷方式会先弹出确认
 - 界面设置保存在 `%APPDATA%\SizeGui\settings.json`，删除即恢复默认
 - 低于 Windows 11 22H2 的系统不会启用 Mica 材质，界面自动退回纯色背景
 

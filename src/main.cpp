@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <io.h>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -17,7 +18,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "1.1.0";
+constexpr const char* kVersion = "1.1.1";
 
 void print_help() {
     if (ss::is_zh()) {
@@ -307,8 +308,7 @@ bool write_line(const std::string& line, const std::string& path) {
         std::fwrite(line.data(), 1, line.size(), stdout);
         return true;
     }
-    FILE* f = nullptr;
-    fopen_s(&f, path.c_str(), "wb");
+    FILE* f = ss::open_file_utf8(path, L"wb");
     if (!f) {
         std::fprintf(stderr, ss::tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
                      path.c_str());
@@ -321,8 +321,7 @@ bool write_line(const std::string& line, const std::string& path) {
 
 // Tab separated "<bytes>\t<full path>" for every file under `root`.
 void dump_files(const ss::Tree& t, ss::u32 root, const std::string& out_path) {
-    FILE* f = nullptr;
-    fopen_s(&f, out_path.c_str(), "wb");
+    FILE* f = ss::open_file_utf8(out_path, L"wb");
     if (!f) {
         std::fprintf(stderr, ss::tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
                      out_path.c_str());
@@ -342,7 +341,7 @@ void dump_files(const ss::Tree& t, ss::u32 root, const std::string& out_path) {
             }
             line.assign(std::to_string(t.size(c)));
             line.push_back('\t');
-            line += t.path_of(c);
+            line += ss::escape_control(t.path_of(c));
             line.push_back('\n');
             std::fwrite(line.data(), 1, line.size(), f);
         }
@@ -356,8 +355,7 @@ void dump_files(const ss::Tree& t, ss::u32 root, const std::string& out_path) {
 // Node order is the tree index, so the reader can rebuild children with a
 // single counting sort. Everything stays little endian, matching x64 Windows.
 void export_tree(const ss::Tree& t, ss::u32 root, const std::string& out_path) {
-    FILE* f = nullptr;
-    fopen_s(&f, out_path.c_str(), "wb");
+    FILE* f = ss::open_file_utf8(out_path, L"wb");
     if (!f) {
         std::fprintf(stderr, ss::tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
                      out_path.c_str());
@@ -486,7 +484,12 @@ int wmain(int argc, wchar_t** argv) {
     std::string scan_err;
 
     if (use_mft) {
-        ok = ss::scan_mft(letter, opt, result, scan_err, progress);
+        try {
+            ok = ss::scan_mft(letter, opt, result, scan_err, progress);
+        } catch (const std::bad_alloc&) {
+            ok = false;
+            scan_err = "out of memory while parsing $MFT";
+        }
         clear_progress();
         if (!ok) {
             std::fprintf(stderr, "mft: %s\n", scan_err.c_str());

@@ -65,8 +65,11 @@ public static class ScanRunner
                                                     CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var treeFile = Path.Combine(Path.GetTempPath(),
-                                    $"sizegui-{Environment.ProcessId}-{DateTime.UtcNow.Ticks}.bin");
+        // A fresh private directory with a random name: the old PID+tick file
+        // name was predictable, so another process could pre-create it as a
+        // link and redirect the export (CWE-377).
+        var treeDir = Directory.CreateTempSubdirectory("sizegui-");
+        var treeFile = Path.Combine(treeDir.FullName, "tree.bin");
 
         var psi = new ProcessStartInfo(cli)
         {
@@ -167,6 +170,10 @@ public static class ScanRunner
         try
         {
             if (File.Exists(path)) File.Delete(path);
+            // Only tidy up the scratch directory this class created itself.
+            var dir = Path.GetDirectoryName(path);
+            if (dir is not null && Path.GetFileName(dir).StartsWith("sizegui-", StringComparison.Ordinal))
+                Directory.Delete(dir, recursive: false);
         }
         catch
         {

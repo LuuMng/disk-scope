@@ -56,8 +56,17 @@ std::string fmt_duration(double sec);   // 1.24 s
 std::string fmt_rate(double per_sec);   // 812,345
 std::string win_error(DWORD code);      // "系统找不到指定的文件。 (2)"
 
-// "1024", "100M", "1.5 GiB" style sizes; false when the text is malformed.
+// "1024", "100M", "1.5 GiB" style sizes; false when the text is malformed
+// or does not fit in 64 bits.
 bool parse_size(const std::string& text, u64& out);
+
+// Renders C0/DEL bytes as \xNN so a hostile file name cannot inject terminal
+// escape sequences or break TSV/CSV framing (CWE-150).
+std::string escape_control(const std::string& text);
+
+// fopen for UTF-8 paths: the CRT would read the bytes in the ANSI code page and
+// silently create a differently named file for non-ASCII targets.
+std::FILE* open_file_utf8(const std::string& utf8_path, const wchar_t* mode);
 
 // --------------------------------------------------------------- little endian
 

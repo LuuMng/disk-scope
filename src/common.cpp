@@ -104,11 +104,35 @@ bool parse_size(const std::string& text, u64& out) {
         if (*end && std::toupper(static_cast<unsigned char>(*end)) == 'B') ++end;
         if (*end) return false;
     }
-    out = static_cast<u64>(v * static_cast<double>(mul) + 0.5);
+    // Leave headroom below 2^64: converting anything larger is undefined.
+    const double scaled = v * static_cast<double>(mul);
+    if (scaled >= 9.0e18) return false;
+    out = static_cast<u64>(scaled + 0.5);
     return true;
 }
 
-std::string win_error(DWORD code) {    wchar_t* msg = nullptr;
+std::string escape_control(const std::string& text) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(text.size());
+    for (const unsigned char c : text) {
+        if (c < 0x20 || c == 0x7F) {
+            out += "\\x";
+            out.push_back(kHex[c >> 4]);
+            out.push_back(kHex[c & 0x0F]);
+        } else {
+            out.push_back(static_cast<char>(c));
+        }
+    }
+    return out;
+}
+
+std::FILE* open_file_utf8(const std::string& utf8_path, const wchar_t* mode) {
+    return _wfopen(to_wide(utf8_path).c_str(), mode);
+}
+
+std::string win_error(DWORD code) {
+    wchar_t* msg = nullptr;
     const DWORD n = FormatMessageW(
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
             FORMAT_MESSAGE_IGNORE_INSERTS,

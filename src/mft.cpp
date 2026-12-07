@@ -19,6 +19,16 @@ constexpr u32 kAttrData = 0x80;
 constexpr u32 kAttrEnd = 0xFFFFFFFFu;
 constexpr size_t kReadChunk = 4u << 20;  // one I/O per 4 MiB of $MFT
 constexpr u64 kFrnMask = 0x0000FFFFFFFFFFFFull;
+// A $MFT with more records than this does not fit any real volume, and taking
+// the count at face value would reserve tens of gigabytes (CWE-789).
+constexpr u64 kMaxRecords = 64000000ull;
+
+// Multiplication that saturates instead of wrapping when a corrupt record
+// claims an absurd cluster count.
+u64 sat_mul(u64 a, u64 b) {
+    if (a != 0 && b > UINT64_MAX / a) return UINT64_MAX;
+    return a * b;
+}
 
 struct Run {
     u64 vcn;
@@ -468,6 +478,10 @@ bool scan_mft(wchar_t drive, const ScanOptions& opt, ScanResult& out,
         err = "empty $MFT";
         return false;
     }
+    if (nrec > kMaxRecords) {
+        err = "implausible $MFT record count";
+        return false;
+    }
 
     std::string label;
     label.push_back(static_cast<char>(drive));
@@ -475,10 +489,13 @@ bool scan_mft(wchar_t drive, const ScanOptions& opt, ScanResult& out,
 
     Tree tree;
     tree.init_root(label);
-    tree.reserve(nrec + 16, nrec * 16 + 4096);
+    // Reserve in bounded chunks: the tree grows on demand, so a large but
+    // legitimate volume should not need one enormous up-front allocation.
+    tree.reserve(std::min<u64>(nrec + 16, 8ull << 20),
+                 std::min<u64>(nrec * 16 + 4096, 256ull << 20));
 
     std::vector<NodeMeta> nodes;
-    nodes.reserve(static_cast<size_t>(std::min<u64>(nrec + 16, 1ull << 32)));
+    nodes.reserve(static_cast<size_t>(std::min<u64>(nrec + 16, 8ull << 20)));
     nodes.push_back({5, 5, 0});  // node 0 is the volume root ($MFT record 5)
 
     std::vector<ExtRecord> exts;
@@ -505,7 +522,7 @@ bool scan_mft(wchar_t drive, const ScanOptions& opt, ScanResult& out,
         ++parsed;
 
         const u64 alloc_bytes =
-            pr.special ? pr.special_clusters * cluster_size : pr.alloc;
+            pr.special ? sat_mul(pr.special_clusters, cluster_size) : pr.alloc;
 
         if (pr.base_ref != 0) {
             if (pr.has_data) exts.push_back({pr.base_ref, alloc_bytes, pr.logical});

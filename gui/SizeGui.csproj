@@ -16,7 +16,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Product>Size</Product>
     <AssemblyTitle>Size 磁盘空间分析</AssemblyTitle>
     <DebugType>embedded</DebugType>

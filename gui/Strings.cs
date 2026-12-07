@@ -143,6 +143,18 @@ public static class Strings
     public static string TargetGone => L("The target is gone; rescanning.",
                                          "目标已不存在，正在重新扫描。");
 
+    // --------------------------------------------------------- confirmations
+    public static string LaunchConfirm(string path) =>
+        L($"This file can run code on your PC:\n\n{path}\n\nRun it anyway?",
+          $"此文件可以在本机执行代码：\n\n{path}\n\n仍要运行吗？");
+    public static string DeleteConfirm(string path, string size) =>
+        L($"Send this to the Recycle Bin?\n\n{path}\n{size}",
+          $"要移到回收站吗？\n\n{path}\n{size}");
+    public static string CannotDeleteReparse => L(
+        "This is a link or junction; delete it from Explorer instead.",
+        "这是链接或联接点；请在资源管理器中删除。");
+    public static string ConfirmTitle => L("Please confirm", "请确认");
+
     // ------------------------------------------------------------ scan driver
     public static string CannotStartCli => L("Cannot start size.exe", "无法启动 size.exe");
     public static string ExitCode(int code) => L($"size.exe exited with code {code}",
@@ -157,4 +169,9 @@ public static class Strings
         L($"Unsupported tree format version {version}", $"不支持的树格式版本 {version}");
     public static string NodeCountInvalid => L("Unexpected node count", "树节点数量异常");
     public static string NamePoolOverflow => L("Name pool out of range", "名字池越界");
+    public static string TreeFileUntrusted => L("The tree file is a link to another location",
+                                                "树文件是指向其他位置的链接");
+    public static string TreeRootMismatch(string reported) => L(
+        $"The tree root is not the scanned folder: {reported}",
+        $"树根与扫描目录不一致：{reported}");
 }

@@ -187,7 +187,16 @@ std::string html_escape(const std::string& s) {
     return out;
 }
 
-std::string csv_field(const std::string& s) {
+std::string csv_field(const std::string& raw) {
+    // A leading =, +, - or @ turns the cell into a formula in Excel and
+    // LibreOffice; a leading quote keeps a hostile file name as text (CWE-1236).
+    std::string s = raw;
+    if (!s.empty()) {
+        const char head = s[0];
+        if (head == '=' || head == '+' || head == '-' || head == '@' || head == '\t' ||
+            head == '\r' || head == '\n')
+            s.insert(s.begin(), '\'');
+    }
     if (s.find_first_of(",\"\r\n") == std::string::npos) return s;
     std::string out = "\"";
     for (char ch : s) {
@@ -391,7 +400,8 @@ void append_duplicates_text(std::string& out, const Tree& t, const DuplicateResu
                tr("  waste ", "  浪费 ") + fmt_bytes(waste) + "\n";
         const size_t paths = std::min<size_t>(group.nodes.size(), 20);
         for (size_t j = 0; j < paths; ++j) {
-            out += "    " + elide_middle(t.path_of(group.nodes[j]), 110) + "\n";
+            out += "    " + elide_middle(escape_control(t.path_of(group.nodes[j])), 110) +
+                   "\n";
         }
         if (group.nodes.size() > paths) {
             out += tr("    ... ", "    … 还有 ") + fmt_int(group.nodes.size() - paths) +
@@ -422,7 +432,7 @@ void append_duplicates_json(std::string& out, const Tree& t, const DuplicateResu
 
 void append_compare_text(std::string& out, const CompareResult& c) {
     out += tr("\nsnapshot compare\n", "\n快照对比\n");
-    out += std::string(tr("  baseline ", "  基线 ")) + c.baseline + "\n";
+    out += std::string(tr("  baseline ", "  基线 ")) + escape_control(c.baseline) + "\n";
     out += std::string(tr("  added    ", "  新增     ")) +
            fmt_int(static_cast<u64>(c.added.size())) + tr(" files  +", " 个文件  +") +
            fmt_bytes(c.added_bytes) + "\n";
@@ -442,17 +452,18 @@ void append_compare_text(std::string& out, const CompareResult& c) {
         const size_t limit = std::min<size_t>(entries.size(), 15);
         for (size_t i = 0; i < limit; ++i) {
             const CompareEntry& e = entries[i];
+            const std::string safe_path = elide_middle(escape_control(e.path), 100);
             char line[800];
             if (e.before == 0) {
                 std::snprintf(line, sizeof(line), "    +%12s  %s\n",
-                              fmt_bytes(e.after).c_str(), elide_middle(e.path, 100).c_str());
+                              fmt_bytes(e.after).c_str(), safe_path.c_str());
             } else if (e.after == 0) {
                 std::snprintf(line, sizeof(line), "    -%12s  %s\n",
-                              fmt_bytes(e.before).c_str(), elide_middle(e.path, 100).c_str());
+                              fmt_bytes(e.before).c_str(), safe_path.c_str());
             } else {
                 std::snprintf(line, sizeof(line), "    %12s -> %12s  %s\n",
                               fmt_bytes(e.before).c_str(), fmt_bytes(e.after).c_str(),
-                              elide_middle(e.path, 100).c_str());
+                              safe_path.c_str());
             }
             out += line;
         }
@@ -500,8 +511,7 @@ bool write_output(const std::string& out, const std::string& path) {
         std::fflush(stdout);
         return true;
     }
-    FILE* f = nullptr;
-    fopen_s(&f, path.c_str(), "wb");
+    FILE* f = open_file_utf8(path, L"wb");
     if (!f) {
         std::fprintf(stderr, tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
                      path.c_str());
@@ -592,8 +602,9 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
         return write_output(out, ro.output);
     }
 
+    const std::string safe_target = escape_control(target);
     std::snprintf(line, sizeof(line), ss::tr("target   %s\n", "目标     %s\n"),
-                  target.c_str());
+                  safe_target.c_str());
     out += line;
     std::snprintf(line, sizeof(line), ss::tr("method   %s\n", "方法     %s\n"),
                   st.method[0] == 'm'
@@ -652,7 +663,7 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
                 total ? 100.0 * static_cast<double>(t.size(n)) / static_cast<double>(total)
                       : 0.0;
             const std::string sz = fmt_bytes(t.size(n));
-            const std::string path = t.path_of(n);
+            const std::string path = escape_control(t.path_of(n));
             std::snprintf(line, sizeof(line), "  %5.1f%%  %12s  %s\n", pct, sz.c_str(),
                           elide_middle(path, 110).c_str());
             out += line;
@@ -662,7 +673,7 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
         for (u32 n : top_in_subtree(t, root, false, ro.top)) {
             if (!ro.show_meta && (t.flags(n) & NF_META)) continue;
             const std::string sz = fmt_bytes(t.size(n));
-            const std::string path = t.path_of(n);
+            const std::string path = escape_control(t.path_of(n));
             std::snprintf(line, sizeof(line), "  %12s  %s\n", sz.c_str(),
                           elide_middle(path, 110).c_str());
             out += line;
@@ -671,7 +682,7 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
 
     if (ro.show_tree && ro.depth > 0) {
         out += "\n";
-        std::string root_label = t.path_of(root);
+        std::string root_label = escape_control(t.path_of(root));
         if (root_label.size() > 3 && !root_label.empty() && root_label.back() == '\\')
             root_label.pop_back();
         const std::string sz = fmt_bytes(total);

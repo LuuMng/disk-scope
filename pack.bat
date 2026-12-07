@@ -3,7 +3,7 @@ rem Builds a self-contained, redistributable package in dist\ and zips it.
 setlocal
 cd /d "%~dp0"
 
-set "VERSION=1.1.0"
+set "VERSION=1.1.1"
 set "PKG=Size-%VERSION%-win-x64"
 
 echo === [1/4] Building CLI (static CRT) ===

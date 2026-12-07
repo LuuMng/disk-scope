@@ -75,6 +75,18 @@ void test_parse_size() {
     CHECK(!ss::parse_size("10 MBB", v));
     // One space between the number and the unit is tolerated on purpose.
     CHECK(ss::parse_size("10 MB", v) && v == 10ull * 1024 * 1024);
+    // Out of u64 range: reject instead of an undefined double->u64 conversion.
+    CHECK(!ss::parse_size("1e30", v));
+    CHECK(!ss::parse_size("99999999999999999999", v));
+}
+
+void test_escape_control() {
+    CHECK(ss::escape_control("plain") == "plain");
+    CHECK(ss::escape_control("C:\\Users\\Bob") == "C:\\Users\\Bob");
+    CHECK(ss::escape_control("tab\there") == "tab\\x09here");
+    CHECK(ss::escape_control(std::string("a\x1b[2J", 5)) == "a\\x1B[2J");
+    CHECK(ss::escape_control(std::string(1, '\x7f')) == "\\x7F");
+    CHECK(ss::escape_control(std::string("a\0b", 3)) == "a\\x00b");
 }
 
 void test_tree_structure() {
@@ -320,6 +332,7 @@ struct Case {
 int main() {
     const Case cases[] = {
         {"parse_size", test_parse_size},
+        {"escape_control", test_escape_control},
         {"tree", test_tree_structure},
         {"sanitize", test_tree_sanitize},
         {"snapshot", test_snapshot_roundtrip},
