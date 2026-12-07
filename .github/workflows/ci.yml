@@ -20,7 +20,7 @@ jobs:
     steps:
       # Pinned to commit SHAs: tags are mutable and a hijacked tag would run
       # with this repository's token.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
         with:
           persist-credentials: false
 
@@ -122,7 +122,7 @@ jobs:
     name: GUI (dotnet build)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4.2.2
         with:
           persist-credentials: false
 
