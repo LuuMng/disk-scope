@@ -1,5 +1,7 @@
 # DiskScope
 
+[简体中文](README.zh-CN.md)
+
 A Windows disk space analyzer. The GUI shows folders and files as a treemap of rectangles whose areas reflect their size, while the CLI provides fast scanning, reporting, and export.
 
 The shipped executables are still named `SizeGui.exe` (GUI) and `size.exe` (CLI).
