@@ -437,10 +437,16 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="筛选" FontSize="12" Foreground="{DynamicResource MutedBrush}"
                                    VerticalAlignment="Center" Margin="2,0,10,0" />
-                        <TextBox x:Name="SearchBox" Grid.Column="1" Style="{StaticResource InputBox}"
-                                 Height="30" TextChanged="SearchBox_TextChanged"
-                                 ToolTip="按名称筛选当前目录（Ctrl+F）"
-                                 AutomationProperties.Name="按名称筛选当前目录" />
+                        <Grid Grid.Column="1">
+                            <TextBox x:Name="SearchBox" Style="{StaticResource InputBox}"
+                                     TextChanged="SearchBox_TextChanged"
+                                     ToolTip="按名称筛选当前目录（Ctrl+F）"
+                                     AutomationProperties.Name="按名称筛选当前目录" />
+                            <TextBlock x:Name="SearchPlaceholder" Text="输入名称筛选…"
+                                       Margin="12,0,0,0" VerticalAlignment="Center"
+                                       FontSize="12.5" IsHitTestVisible="False"
+                                       Foreground="{DynamicResource SubtleBrush}" />
+                        </Grid>
                     </Grid>
                     <Grid DockPanel.Dock="Top" Margin="38,12,16,7">
                         <Grid.ColumnDefinitions>

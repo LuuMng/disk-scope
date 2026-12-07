@@ -412,6 +412,9 @@ public partial class MainWindow : Window
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         _filter = SearchBox.Text.Trim();
+        SearchPlaceholder.Visibility = SearchBox.Text.Length == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         if (_store is null) return;
         BuildTree();
         RenderTreemap();
