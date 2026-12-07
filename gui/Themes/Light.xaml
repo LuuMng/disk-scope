@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Day palette. Chrome is a light translucent layer over the Mica backdrop; cards
+  stay close to opaque so dense text keeps its contrast.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Fallback when the Mica backdrop is unavailable (pre Windows 11 22H2). -->
+    <SolidColorBrush x:Key="WindowBg" Color="#F2F5F9" />
+
+    <SolidColorBrush x:Key="SurfaceChrome" Color="#E0FFFFFF" />
+    <SolidColorBrush x:Key="PanelBg" Color="#F2FFFFFF" />
+    <SolidColorBrush x:Key="PanelAltBg" Color="Transparent" />
+    <SolidColorBrush x:Key="TreemapBg" Color="#F7EDF2F8" />
+
+    <SolidColorBrush x:Key="LineBrush" Color="#12000000" />
+    <SolidColorBrush x:Key="CardStroke" Color="#16000000" />
+    <Color x:Key="ShadowColor">#FF1B2A3F</Color>
+
+    <SolidColorBrush x:Key="TextBrush" Color="#1A2330" />
+    <SolidColorBrush x:Key="MutedBrush" Color="#52627A" />
+    <SolidColorBrush x:Key="SubtleBrush" Color="#7C8A9E" />
+    <SolidColorBrush x:Key="FaintBrush" Color="#AEBACB" />
+
+    <SolidColorBrush x:Key="InputBg" Color="#E6FFFFFF" />
+    <SolidColorBrush x:Key="InputBorder" Color="#1F000000" />
+    <SolidColorBrush x:Key="CaretBrush" Color="#0B7FC4" />
+
+    <SolidColorBrush x:Key="ButtonBg" Color="#99FFFFFF" />
+    <SolidColorBrush x:Key="ButtonBorder" Color="#17000000" />
+    <SolidColorBrush x:Key="ButtonHover" Color="#E6FFFFFF" />
+    <SolidColorBrush x:Key="ButtonPressed" Color="#40FFFFFF" />
+
+    <SolidColorBrush x:Key="AccentBg" Color="#0B7FC4" />
+    <SolidColorBrush x:Key="AccentHover" Color="#0969A2" />
+    <SolidColorBrush x:Key="AccentText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="AccentSoft" Color="#332BA5DC" />
+    <SolidColorBrush x:Key="AccentSoftText" Color="#0A6795" />
+
+    <SolidColorBrush x:Key="ListHover" Color="#0F0B7FC4" />
+    <SolidColorBrush x:Key="ListSelected" Color="#1F2BA5DC" />
+
+    <SolidColorBrush x:Key="ProgressTrack" Color="#1F000000" />
+
+    <SolidColorBrush x:Key="TileDir" Color="#6398D4" />
+    <SolidColorBrush x:Key="TileOther" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="TileEdge" Color="#55000000" />
+    <SolidColorBrush x:Key="TileText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="TileSubText" Color="#F2F7FC" />
+
+    <SolidColorBrush x:Key="File1" Color="#6FA8DC" />
+    <SolidColorBrush x:Key="File2" Color="#5FBFA8" />
+    <SolidColorBrush x:Key="File3" Color="#9C8FE0" />
+    <SolidColorBrush x:Key="File4" Color="#E0A56F" />
+    <SolidColorBrush x:Key="File5" Color="#CF8FAE" />
+    <SolidColorBrush x:Key="File6" Color="#93BE6B" />
+    <SolidColorBrush x:Key="File7" Color="#7E9FC8" />
+    <SolidColorBrush x:Key="File8" Color="#9FB0C4" />
+</ResourceDictionary>

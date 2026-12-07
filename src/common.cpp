@@ -1,0 +1,107 @@
+// common.cpp
+#include "common.h"
+
+namespace ss {
+
+static int utf8_len_from_wide(const wchar_t* s, int chars) {
+    return WideCharToMultiByte(CP_UTF8, 0, s, chars, nullptr, 0, nullptr, nullptr);
+}
+
+std::string to_utf8(const wchar_t* s, int chars) {
+    if (!s || chars <= 0) return std::string();
+    int need = utf8_len_from_wide(s, chars);
+    if (need <= 0) return std::string();
+    std::string out(static_cast<size_t>(need), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s, chars, out.data(), need, nullptr, nullptr);
+    return out;
+}
+
+std::string to_utf8(const std::wstring& s) {
+    return to_utf8(s.data(), static_cast<int>(s.size()));
+}
+
+std::wstring to_wide(const char* s, int bytes) {
+    if (!s || bytes <= 0) return std::wstring();
+    int need = MultiByteToWideChar(CP_UTF8, 0, s, bytes, nullptr, 0);
+    if (need <= 0) return std::wstring();
+    std::wstring out(static_cast<size_t>(need), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s, bytes, out.data(), need);
+    return out;
+}
+
+std::wstring to_wide(const std::string& s) {
+    return to_wide(s.data(), static_cast<int>(s.size()));
+}
+
+std::string fmt_bytes(u64 bytes) {
+    static const char* kUnits[] = {"B", "KB", "MB", "GB", "TB", "PB"};
+    char buf[64];
+    if (bytes < 1024ull) {
+        std::snprintf(buf, sizeof(buf), "%llu B",
+                      static_cast<unsigned long long>(bytes));
+        return buf;
+    }
+    double v = static_cast<double>(bytes);
+    int unit = 0;
+    while (v >= 1024.0 && unit < 5) {
+        v /= 1024.0;
+        ++unit;
+    }
+    std::snprintf(buf, sizeof(buf), "%.2f %s", v, kUnits[unit]);
+    return buf;
+}
+
+std::string fmt_int(u64 value) {
+    char raw[32];
+    std::snprintf(raw, sizeof(raw), "%llu", static_cast<unsigned long long>(value));
+    std::string digits(raw);
+    std::string out;
+    out.reserve(digits.size() + digits.size() / 3);
+    const size_t n = digits.size();
+    for (size_t i = 0; i < n; ++i) {
+        if (i > 0 && (n - i) % 3 == 0) out.push_back(',');
+        out.push_back(digits[i]);
+    }
+    return out;
+}
+
+std::string fmt_duration(double sec) {
+    char buf[64];
+    if (sec < 1.0) {
+        std::snprintf(buf, sizeof(buf), "%.0f ms", sec * 1000.0);
+    } else if (sec < 60.0) {
+        std::snprintf(buf, sizeof(buf), "%.2f s", sec);
+    } else {
+        const int total = static_cast<int>(sec + 0.5);
+        std::snprintf(buf, sizeof(buf), "%d m %02d s", total / 60, total % 60);
+    }
+    return buf;
+}
+
+std::string fmt_rate(double per_sec) {
+    return fmt_int(static_cast<u64>(per_sec + 0.5));
+}
+
+std::string win_error(DWORD code) {
+    wchar_t* msg = nullptr;
+    const DWORD n = FormatMessageW(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+            FORMAT_MESSAGE_IGNORE_INSERTS,
+        nullptr, code, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+        reinterpret_cast<wchar_t*>(&msg), 0, nullptr);
+    std::string text;
+    if (n && msg) {
+        std::string all = to_utf8(msg, static_cast<int>(n));
+        while (!all.empty() && (all.back() == '\n' || all.back() == '\r' || all.back() == ' '))
+            all.pop_back();
+        text = all;
+    } else {
+        text = "unknown error";
+    }
+    if (msg) LocalFree(msg);
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), " (%lu)", static_cast<unsigned long>(code));
+    return text + buf;
+}
+
+}  // namespace ss
