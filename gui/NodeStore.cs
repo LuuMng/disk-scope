@@ -49,7 +49,7 @@ public sealed class NodeStore
     {
         // Follow no links: the export should be a plain file in our own temp
         // directory, and a reparse point here means someone swapped it.
-        if ((new FileInfo(path).Attributes & FileAttributes.ReparsePoint) != 0)
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException(Strings.TreeFileUntrusted);
 
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,

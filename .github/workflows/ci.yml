@@ -102,7 +102,10 @@ jobs:
           $bw.Write([uint32]1); $bw.Write([uint32]2); $bw.Write([uint32]0)
           $bw.Write([uint32]0); $bw.Write([uint64]0); $bw.Write([byte]1)
           $bw.Write([uint16]4); $bw.Write([Text.Encoding]::ASCII.GetBytes("base"))
-          $evil = [byte[]](0x1B) + [Text.Encoding]::UTF8.GetBytes("[2JPWNED.txt")
+          $evilText = [Text.Encoding]::UTF8.GetBytes("[2JPWNED.txt")
+          $evil = [byte[]]::new($evilText.Length + 1)
+          $evil[0] = 0x1B
+          $evilText.CopyTo($evil, 1)
           $bw.Write([uint32]0); $bw.Write([uint64]10); $bw.Write([byte]0)
           $bw.Write([uint16]$evil.Length); $bw.Write($evil)
           $bw.Flush()

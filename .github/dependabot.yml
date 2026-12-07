@@ -7,3 +7,8 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # One pull request for all actions: a partial bump can leave codeql-action's
+    # init/autobuild/analyze steps on mismatched versions.
+    groups:
+      actions:
+        patterns: ["*"]
