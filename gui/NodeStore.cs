@@ -94,6 +94,21 @@ public sealed class NodeStore
             if ((long)poolLen + len > pool.Length)
                 throw new InvalidDataException(Strings.NamePoolOverflow);
             br.ReadExactly(pool.AsSpan(poolLen, len));
+            // Component names never contain separators, drive colons or control
+            // bytes; allowing them would let a crafted export point outside the
+            // scanned folder or smuggle escape sequences into the UI.
+            if (i > 0)
+            {
+                var component = pool.AsSpan(poolLen, len);
+                foreach (var b in component)
+                {
+                    if (b < 0x20 || b == 0x7F || b == (byte)'/' || b == (byte)'\\' ||
+                        b == (byte)':')
+                        throw new InvalidDataException(Strings.NodeNameInvalid);
+                }
+                if (component.SequenceEqual(".."u8) || component.SequenceEqual("."u8))
+                    throw new InvalidDataException(Strings.NodeNameInvalid);
+            }
             nameOff[i] = poolLen;
             nameLen[i] = len;
             poolLen += len;

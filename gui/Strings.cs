@@ -169,6 +169,8 @@ public static class Strings
         L($"Unsupported tree format version {version}", $"不支持的树格式版本 {version}");
     public static string NodeCountInvalid => L("Unexpected node count", "树节点数量异常");
     public static string NamePoolOverflow => L("Name pool out of range", "名字池越界");
+    public static string NodeNameInvalid => L("A file name in the tree file is not valid",
+                                              "树文件中的文件名不合法");
     public static string TreeFileUntrusted => L("The tree file is a link to another location",
                                                 "树文件是指向其他位置的链接");
     public static string TreeRootMismatch(string reported) => L(
