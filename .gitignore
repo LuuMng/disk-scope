@@ -18,6 +18,7 @@ obj/
 *.sln.docstates
 project.lock.json
 *.nupkg
+benchmark-results.csv
 
 # Legacy copy; README.md is the source of truth
 README.txt

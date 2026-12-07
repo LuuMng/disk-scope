@@ -34,6 +34,8 @@ void print_help() {
         "  -m, --method <m>       auto | mft | api   (default auto)\n"
         "  -T, --threads <n>      walker threads (default min(cores, 8))\n"
         "  -j, --json             machine readable output\n"
+        "  -o, --output <file>    write the report to <file> (default stdout)\n"
+        "      --format <fmt>     text | json | csv | html (default: by extension)\n"
         "      --no-progress      never draw the live progress line\n"
         "      --no-dedupe        count every hard link path instead of the payload once\n"
         "      --cross-check      rescan with the API and print the difference\n"
@@ -74,6 +76,8 @@ struct Args {
     unsigned self_iters = 200000;
     std::string dump;
     std::string export_bin;
+    std::string output;
+    std::string format;
 };
 
 bool parse_size(const std::string& s, ss::u64& out) {
@@ -174,6 +178,19 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
             a.logical = true;
         } else if (key == "-j" || key == "--json") {
             a.json = true;
+        } else if (key == "-o" || key == "--output") {
+            a.output = value(key.c_str());
+            if (a.output.empty()) {
+                err = "missing file name for " + key;
+                return false;
+            }
+        } else if (key == "--format") {
+            const std::string v = value(key.c_str());
+            if (v != "text" && v != "json" && v != "csv" && v != "html") {
+                err = "unknown format: " + v + " (text|json|csv|html)";
+                return false;
+            }
+            a.format = v;
         } else if (key == "-m" || key == "--method") {
             const std::string v = value(key.c_str());
             if (v != "auto" && v != "mft" && v != "api") {
@@ -223,6 +240,22 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
         }
         if (!err.empty()) return false;
     }
+    return true;
+}
+
+bool write_line(const std::string& line, const std::string& path) {
+    if (path.empty()) {
+        std::fwrite(line.data(), 1, line.size(), stdout);
+        return true;
+    }
+    FILE* f = nullptr;
+    fopen_s(&f, path.c_str(), "wb");
+    if (!f) {
+        std::fprintf(stderr, "size: cannot write %s\n", path.c_str());
+        return false;
+    }
+    std::fwrite(line.data(), 1, line.size(), f);
+    std::fclose(f);
     return true;
 }
 
@@ -412,24 +445,46 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
+    std::string format = a.format;
+    if (format.empty()) {
+        std::string ext;
+        const size_t dot = a.output.find_last_of('.');
+        if (dot != std::string::npos) ext = a.output.substr(dot + 1);
+        for (char& c : ext) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (ext == "json") format = "json";
+        else if (ext == "csv") format = "csv";
+        else if (ext == "html" || ext == "htm") format = "html";
+        else if (a.json) format = "json";
+        else format = "text";
+    }
+
     ss::ReportOptions ro;
     ro.top = a.top;
     ro.depth = a.depth;
     ro.per_level = a.per_level;
     ro.min_size = a.min_size;
-    ro.json = a.json;
+    ro.format = ss::ReportFormat::Text;
+    if (format == "json") ro.format = ss::ReportFormat::Json;
+    else if (format == "csv") ro.format = ss::ReportFormat::Csv;
+    else if (format == "html") ro.format = ss::ReportFormat::Html;
+    ro.output = a.output;
     ro.show_tree = true;
     ro.show_meta = a.all;
 
     if (!result.tree.is_dir(root)) {
-        std::printf("%s\t%s\n", ss::fmt_bytes(result.tree.size(root)).c_str(), label.c_str());
-        return 0;
+        std::string line = ss::fmt_bytes(result.tree.size(root));
+        line.push_back('\t');
+        line += label;
+        line.push_back('\n');
+        return write_line(line, a.output) ? 0 : 1;
     }
 
     if (!a.dump.empty()) dump_files(result.tree, root, a.dump);
     if (!a.export_bin.empty()) export_tree(result.tree, root, a.export_bin);
 
-    ss::print_report(result, root, ro, label, opt);
+    if (!ss::print_report(result, root, ro, label, opt)) return 1;
 
     if (a.cross_check) {
         std::fprintf(stderr, "cross-check: walking '%s' through the API...\n", label.c_str());

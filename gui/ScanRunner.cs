@@ -64,6 +64,7 @@ public static class ScanRunner
                                                     Action<string> onProgress,
                                                     CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var treeFile = Path.Combine(Path.GetTempPath(),
                                     $"sizegui-{Environment.ProcessId}-{DateTime.UtcNow.Ticks}.bin");
 
@@ -91,46 +92,72 @@ public static class ScanRunner
         if (process is null)
             return new ScanOutcome(false, "无法启动 size.exe", treeFile, 0);
 
-        // stdout holds the text report; it has to be drained or the child blocks.
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
-
-        var report = new StringBuilder();
-        var buffer = new char[2048];
-        var line = new StringBuilder();
-        var read = 0;
-        while ((read = await process.StandardError.ReadAsync(buffer.AsMemory(), ct)) > 0)
+        using var registration = ct.Register(() => TryKill(process));
+        try
         {
-            for (var i = 0; i < read; i++)
+            // stdout holds the text report; it has to be drained or the child blocks.
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
+
+            var report = new StringBuilder();
+            var buffer = new char[2048];
+            var line = new StringBuilder();
+            var read = 0;
+            while ((read = await process.StandardError.ReadAsync(buffer.AsMemory(), ct)) > 0)
             {
-                var ch = buffer[i];
-                if (ch == '\r' || ch == '\n')
+                for (var i = 0; i < read; i++)
                 {
-                    if (line.Length == 0) continue;
-                    var text = line.ToString();
-                    line.Clear();
-                    report.AppendLine(text);
-                    onProgress(text);
-                }
-                else
-                {
-                    line.Append(ch);
+                    var ch = buffer[i];
+                    if (ch == '\r' || ch == '\n')
+                    {
+                        if (line.Length == 0) continue;
+                        var text = line.ToString();
+                        line.Clear();
+                        report.AppendLine(text);
+                        onProgress(text);
+                    }
+                    else
+                    {
+                        line.Append(ch);
+                    }
                 }
             }
+            if (line.Length > 0) onProgress(line.ToString());
+
+            await process.WaitForExitAsync(ct);
+            await stdoutTask;
+            sw.Stop();
+
+            if (process.ExitCode != 0 || !File.Exists(treeFile))
+            {
+                var message = report.ToString().Trim();
+                if (message.Length == 0) message = $"size.exe 退出码 {process.ExitCode}";
+                TryDelete(treeFile);
+                return new ScanOutcome(false, message, treeFile, sw.Elapsed.TotalSeconds);
+            }
+            return new ScanOutcome(true, string.Empty, treeFile, sw.Elapsed.TotalSeconds);
         }
-        if (line.Length > 0) onProgress(line.ToString());
-
-        await process.WaitForExitAsync(ct);
-        await stdoutTask;
-        sw.Stop();
-
-        if (process.ExitCode != 0 || !File.Exists(treeFile))
+        catch (OperationCanceledException)
         {
-            var message = report.ToString().Trim();
-            if (message.Length == 0) message = $"size.exe 退出码 {process.ExitCode}";
+            TryKill(process);
             TryDelete(treeFile);
-            return new ScanOutcome(false, message, treeFile, sw.Elapsed.TotalSeconds);
+            throw;
         }
-        return new ScanOutcome(true, string.Empty, treeFile, sw.Elapsed.TotalSeconds);
+        finally
+        {
+            sw.Stop();
+        }
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // The process may have exited between the check and the kill.
+        }
     }
 
     public static void TryDelete(string path)

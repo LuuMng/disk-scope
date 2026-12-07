@@ -9,8 +9,9 @@ The shipped executables are still named `SizeGui.exe` (GUI) and `size.exe` (CLI)
 ## Features
 
 - Directory tree plus a treemap view: click a rectangle to select it, double-click to enter a folder or open a file
+- Name filter for the current directory (`Ctrl+F`), applied to both the tree and the treemap
 - Context menu: open, show in File Explorer, copy path, delete to Recycle Bin, properties
-- CLI scanning with sorting, depth limits, and report export
+- CLI scanning with sorting, depth limits, and text/JSON/CSV/HTML report export
 - Standard-permission directory walking; administrator mode reads the NTFS `$MFT` for faster full-disk scans
 - Light, dark, and system themes; Mica material on Windows 11 22H2 and later
 - Self-contained single-file GUI and statically linked C++ CLI — no installation required
@@ -24,12 +25,21 @@ Requires Windows 10 1809 or later (Windows 11 recommended). No external dependen
 ## CLI usage
 
 ```text
-size.exe                     Scan the current directory
+size.exe                     Scan C:\ (the default path)
 size.exe <path>              Scan the specified directory
 size.exe F:\ -m mft          Force NTFS $MFT scanning (same as administrator mode)
 size.exe <path> -t 20 -d 2   Show only the top 20 entries, depth 2
-size.exe <path> -o out.txt   Write the report to a file
+size.exe <path> -o out.txt   Write the text report to a file
+size.exe <path> -o out.csv   Write a CSV report (format inferred from the extension)
 size.exe -h                  Show all options
+```
+
+Use `--format text|json|csv|html` to override the extension. `-o` writes the report to a file; without it, the report goes to stdout. The GUI passes `--export` internally and does not use `-o`.
+
+```text
+size.exe C:\Users -o report.csv
+size.exe C:\Users -o report.html --format html
+size.exe C:\ -j > report.json
 ```
 
 ## Permissions
@@ -41,7 +51,7 @@ By default, DiskScope walks directories with standard user permissions and scans
 Prerequisites:
 
 - Windows 10 1809 or later
-- Visual Studio 2022 with the **Desktop development with C++** workload
+- Visual Studio 2022 or later with the **Desktop development with C++** workload
 - .NET 10 SDK (for the WPF GUI)
 
 From the repository root, run:
@@ -60,13 +70,30 @@ cmake -S . -B out -A x64
 cmake --build out --config Release
 ```
 
+## Reproducible benchmark
+
+`benchmark.ps1` measures the CLI, not the GUI. It runs a warm-up pass by default, then reports wall-clock seconds for each run:
+
+```powershell
+.\benchmark.ps1 -Path "C:\" -Runs 3
+```
+
+It always measures `-m api`; when the shell is elevated it also measures `-m mft`. Save the raw runs with:
+
+```powershell
+.\benchmark.ps1 -Path "C:\" -Runs 3 -OutFile benchmark-results.csv
+```
+
+Use `-Warmup 0` for a first-run/cold-cache measurement. Results depend on hardware, cache state, filesystem type, and elevation, so compare numbers from the same machine and conditions.
+
 ## Project layout
 
 ```text
-src/        C++ source for the CLI
-gui/        WPF GUI source
-build.bat   CLI / GUI / ASan build scripts
-pack.bat    Release packaging script
+src/            C++ source for the CLI
+gui/            WPF GUI source
+benchmark.ps1   Reproducible CLI timing script
+build.bat       CLI / GUI / ASan build scripts
+pack.bat        Release packaging script
 ```
 
 ## Notes

@@ -56,6 +56,8 @@ public partial class MainWindow : Window
     private bool _busy;
     private bool _syncingThemeUi;
     private bool _syncingSelection;
+    private CancellationTokenSource? _scanCts;
+    private string _filter = string.Empty;
 
     private static Effect CreateSelectionGlow()
     {
@@ -82,7 +84,11 @@ public partial class MainWindow : Window
         ThemeService.Changed += OnThemeChanged;
 
         Loaded += OnLoaded;
-        Closed += (_, _) => ThemeService.Changed -= OnThemeChanged;
+        Closed += (_, _) =>
+        {
+            ThemeService.Changed -= OnThemeChanged;
+            _scanCts?.Cancel();
+        };
         TreemapCanvas.SizeChanged += (_, _) => RenderTreemap();
         TreemapCanvas.MouseLeftButtonDown += (_, e) =>
         {
@@ -281,7 +287,15 @@ public partial class MainWindow : Window
         _ = ScanAsync();
     }
 
-    private void Scan_Click(object sender, RoutedEventArgs e) => _ = ScanAsync();
+    private void Scan_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy)
+        {
+            _scanCts?.Cancel();
+            return;
+        }
+        _ = ScanAsync();
+    }
 
     private void PathBox_KeyDown(object sender, KeyEventArgs e)
     {
@@ -311,8 +325,12 @@ public partial class MainWindow : Window
         }
 
         _busy = true;
-        ScanButton.IsEnabled = false;
+        _scanCts = new CancellationTokenSource();
+        var ct = _scanCts.Token;
+        ScanButton.Content = "取消";
+        ScanButton.ToolTip = "取消扫描";
         BrowseButton.IsEnabled = false;
+        SearchBox.IsEnabled = false;
         ScanProgress.Visibility = Visibility.Visible;
         ScanProgress.IsIndeterminate = true;
         StatusText.Text = "正在扫描 " + path + " …";
@@ -322,7 +340,7 @@ public partial class MainWindow : Window
         {
             var logical = LogicalCheck.IsChecked == true;
             var outcome = await ScanRunner.RunAsync(_cli, path, logical,
-                line => Dispatcher.BeginInvoke(() => ApplyProgress(line)));
+                line => Dispatcher.BeginInvoke(() => ApplyProgress(line)), ct);
             treeFile = outcome.TreeFile;
 
             if (!outcome.Ok)
@@ -340,6 +358,10 @@ public partial class MainWindow : Window
             FadeContent();
             HintText.Text = $"扫描完成 · {outcome.Seconds:F2} s · {store.Count:N0} 个条目";
         }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "扫描已取消。";
+        }
         catch (Exception ex)
         {
             StatusText.Text = "扫描失败：" + ex.Message;
@@ -347,9 +369,14 @@ public partial class MainWindow : Window
         finally
         {
             if (treeFile.Length > 0) ScanRunner.TryDelete(treeFile);
+            _scanCts?.Dispose();
+            _scanCts = null;
             _busy = false;
+            ScanButton.Content = "扫描";
+            ScanButton.ToolTip = "开始扫描 (F5)";
             ScanButton.IsEnabled = true;
             BrowseButton.IsEnabled = true;
+            SearchBox.IsEnabled = true;
             ScanProgress.Visibility = Visibility.Collapsed;
             ScanProgress.IsIndeterminate = true;
         }
@@ -382,6 +409,22 @@ public partial class MainWindow : Window
             StatusText.Text = line.Trim();
     }
 
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _filter = SearchBox.Text.Trim();
+        if (_store is null) return;
+        BuildTree();
+        RenderTreemap();
+        ShowDirectoryStatus();
+    }
+
+    private bool MatchesFilter(int node)
+    {
+        if (_filter.Length == 0) return true;
+        return _store is not null &&
+               _store.Name(node).Contains(_filter, StringComparison.OrdinalIgnoreCase);
+    }
+
     // --------------------------------------------------------------- rendering
 
     private void RenderAll()
@@ -399,8 +442,15 @@ public partial class MainWindow : Window
         if (_store is null) return;
         var pathText = _store.PathOf(_current);
         if (pathText.Length > 3) pathText = pathText.TrimEnd('\\');
+
+        var visible = 0;
+        foreach (var child in _store.Children(_current))
+        {
+            if (_filter.Length == 0 || MatchesFilter(child)) visible++;
+        }
+        var filterNote = _filter.Length > 0 ? $"   筛选“{_filter}” · {visible:N0} 项" : "";
         StatusText.Text = $"{pathText}    {Fmt.Size(_store.Size(_current))}    " +
-                          $"{_store.ChildCount(_current):N0} 个项目";
+                          $"{visible:N0} 个项目{filterNote}";
     }
 
     private void ShowSelectionStatus()
@@ -469,8 +519,9 @@ public partial class MainWindow : Window
         var rootLabel = _store.Name(_current);
         if (rootLabel.Length > 3) rootLabel = rootLabel.TrimEnd('\\');
 
+        Func<int, bool>? include = _filter.Length > 0 ? (Func<int, bool>)MatchesFilter : null;
         _treeRoot = new TreeItem(_store, _current, _store.Size(_current), null, ExpandTreeItem,
-                                 BrushFor)
+                                 BrushFor, include)
         {
             Name = rootLabel,
         };
@@ -532,6 +583,7 @@ public partial class MainWindow : Window
         var kids = new List<(int Node, long Size)>();
         foreach (var child in _store.Children(_current))
         {
+            if (_filter.Length > 0 && !MatchesFilter(child)) continue;
             var size = _store.Size(child);
             if (size > 0) kids.Add((child, size));
         }
@@ -894,7 +946,7 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
 
         var delete = MenuItemFor("删除（移至回收站）", "\uE74D", () => DeletePath(path));
-        delete.IsEnabled = node != _current;  // never delete the scan root itself
+        delete.IsEnabled = node != _current && node != _store.Root;
         menu.Items.Add(delete);
 
         menu.Items.Add(MenuItemFor("属性", "\uE946", () => ShowProperties(path)));
@@ -948,8 +1000,63 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool TryValidateDeleteTarget(string path, out string reason)
+    {
+        reason = string.Empty;
+        if (_store is null)
+        {
+            reason = "没有可用的扫描结果。";
+            return false;
+        }
+
+        string full;
+        string root;
+        try
+        {
+            full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);
+            root = Path.GetFullPath(_store.PathOf(_store.Root)).TrimEnd(Path.DirectorySeparatorChar);
+        }
+        catch (Exception ex)
+        {
+            reason = "路径无效：" + ex.Message;
+            return false;
+        }
+
+        if (full.Length == 0 || root.Length == 0)
+        {
+            reason = "路径无效。";
+            return false;
+        }
+        if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "不能删除扫描根目录。";
+            return false;
+        }
+
+        var prefix = root + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            reason = "目标不在扫描目录内。";
+            return false;
+        }
+
+        if (!Directory.Exists(full) && !File.Exists(full))
+        {
+            reason = "目标已不存在，正在重新扫描。";
+            _ = ScanAsync();
+            return false;
+        }
+        return true;
+    }
+
     private void DeletePath(string path)
     {
+        if (!TryValidateDeleteTarget(path, out var reason))
+        {
+            StatusText.Text = "未删除：" + reason;
+            return;
+        }
+
         try
         {
             if (Directory.Exists(path))
@@ -990,6 +1097,13 @@ public partial class MainWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
         if (_store is null) return;
 
         if (e.Key == Key.Back && _current != _store.Root)

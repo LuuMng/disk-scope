@@ -15,29 +15,45 @@ public sealed class TreeItem : INotifyPropertyChanged
     private readonly NodeStore _store;
     private readonly Action<TreeItem> _load;
     private readonly Func<int, Brush> _colorFor;
+    private readonly Func<int, bool>? _include;
     private TreeItem? _placeholder;
     private bool _loaded;
     private bool _isExpanded;
     private bool _isSelected;
 
     public TreeItem(NodeStore store, int node, long parentSize, TreeItem? parent,
-                    Action<TreeItem> load, Func<int, Brush> colorFor)
-        : this(store, node, parentSize, parent, load, colorFor, withPlaceholder: true)
+                    Action<TreeItem> load, Func<int, Brush> colorFor,
+                    Func<int, bool>? include = null)
+        : this(store, node, parentSize, parent, load, colorFor, withPlaceholder: true, include)
     {
     }
 
     private TreeItem(NodeStore store, int node, long parentSize, TreeItem? parent,
-                     Action<TreeItem> load, Func<int, Brush> colorFor, bool withPlaceholder)
+                     Action<TreeItem> load, Func<int, Brush> colorFor, bool withPlaceholder,
+                     Func<int, bool>? include)
     {
         _store = store;
         _load = load;
         _colorFor = colorFor;
+        _include = include;
         Node = node;
         Parent = parent;
         Name = store.Name(node);
         Size = store.Size(node);
         IsDir = store.IsDir(node);
-        HasChildren = store.ChildCount(node) > 0;
+
+        var hasChildren = store.ChildCount(node) > 0;
+        if (hasChildren && include is not null)
+        {
+            hasChildren = false;
+            foreach (var child in store.Children(node))
+            {
+                if (!include(child)) continue;
+                hasChildren = true;
+                break;
+            }
+        }
+        HasChildren = hasChildren;
         Fraction = parentSize > 0 ? (double)Size / parentSize : 0;
         Color = colorFor(node);
 
@@ -46,7 +62,8 @@ public sealed class TreeItem : INotifyPropertyChanged
         // keyboard (Right arrow) and screen readers treat the node as a leaf.
         if (withPlaceholder && HasChildren)
         {
-            _placeholder = new TreeItem(store, node, 0, this, load, colorFor, withPlaceholder: false);
+            _placeholder = new TreeItem(store, node, 0, this, load, colorFor,
+                                        withPlaceholder: false, include);
             Children.Add(_placeholder);
         }
     }
@@ -107,7 +124,10 @@ public sealed class TreeItem : INotifyPropertyChanged
 
         var kids = new List<TreeItem>(_store.ChildCount(Node));
         foreach (var child in _store.Children(Node))
-            kids.Add(new TreeItem(_store, child, Size, this, _load, _colorFor));
+        {
+            if (_include is not null && !_include(child)) continue;
+            kids.Add(new TreeItem(_store, child, Size, this, _load, _colorFor, _include));
+        }
 
         kids.Sort((a, b) => b.Size.CompareTo(a.Size));
         foreach (var kid in kids) Children.Add(kid);

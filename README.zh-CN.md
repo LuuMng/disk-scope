@@ -9,8 +9,9 @@ Windows 磁盘空间分析工具。图形界面用矩形面积图展示目录和
 ## 功能
 
 - 目录树 + 面积占用图（treemap），点击色块选中，双击进入目录或打开文件
+- 按名称筛选当前目录（`Ctrl+F`），目录树和面积图同步过滤
 - 右键菜单：打开、在资源管理器中显示、复制路径、删除到回收站、属性
-- 命令行扫描、排序、限制深度、导出报告
+- 命令行扫描、排序、限制深度，支持文本/JSON/CSV/HTML 报告导出
 - 标准权限遍历磁盘；管理员模式读取 NTFS `$MFT` 以加快全盘扫描
 - 日间 / 夜间 / 跟随系统主题；Windows 11 22H2 以上启用 Mica 材质
 - 单文件自包含 GUI 与静态链接 C++ 运行库的 CLI，解压即用
@@ -24,12 +25,21 @@ Windows 磁盘空间分析工具。图形界面用矩形面积图展示目录和
 ## 命令行用法
 
 ```text
-size.exe                     扫描当前目录
+size.exe                     扫描 C:\（默认路径）
 size.exe <路径>              扫描指定目录
 size.exe F:\ -m mft          强制走 $MFT（等价于管理员模式）
 size.exe <路径> -t 20 -d 2   只看前 20 项、深度 2
-size.exe <路径> -o out.txt   输出到文件
+size.exe <路径> -o out.txt   输出文本报告到文件
+size.exe <路径> -o out.csv   输出 CSV（格式按扩展名推断）
 size.exe -h                  查看全部参数
+```
+
+用 `--format text|json|csv|html` 可以覆盖扩展名推断。`-o` 写文件，不写则输出到 stdout；GUI 内部使用 `--export`，不依赖 `-o`。
+
+```text
+size.exe C:\Users -o report.csv
+size.exe C:\Users -o report.html --format html
+size.exe C:\ -j > report.json
 ```
 
 ## 权限说明
@@ -41,7 +51,7 @@ size.exe -h                  查看全部参数
 构建环境：
 
 - Windows 10 1809 或更高版本
-- Visual Studio 2022，安装 “使用 C++ 的桌面开发” 工作负载
+- Visual Studio 2022 或更高版本，安装 “使用 C++ 的桌面开发” 工作负载
 - .NET 10 SDK（用于 WPF 界面）
 
 在项目根目录执行：
@@ -60,13 +70,30 @@ cmake -S . -B out -A x64
 cmake --build out --config Release
 ```
 
+## 可复现基准
+
+`benchmark.ps1` 只测量 CLI，不测 GUI。默认先跑一次预热，再记录每轮的墙钟耗时：
+
+```powershell
+.\benchmark.ps1 -Path "C:\" -Runs 3
+```
+
+脚本始终测量 `-m api`；如果当前 PowerShell 已提权，也会测量 `-m mft`。保存原始结果：
+
+```powershell
+.\benchmark.ps1 -Path "C:\" -Runs 3 -OutFile benchmark-results.csv
+```
+
+用 `-Warmup 0` 测量首次/冷缓存。结果受硬件、缓存状态、文件系统和权限影响，请在同一机器和相同条件下比较。
+
 ## 项目结构
 
 ```text
-src/        命令行程序 C++ 源码
-gui/        WPF 图形界面源码
-build.bat   CLI / GUI / ASan 构建脚本
-pack.bat    发布打包脚本
+src/            命令行程序 C++ 源码
+gui/            WPF 图形界面源码
+benchmark.ps1   CLI 耗时基准脚本
+build.bat       CLI / GUI / ASan 构建脚本
+pack.bat        发布打包脚本
 ```
 
 ## 注意事项

@@ -167,9 +167,127 @@ void json_encode_tree(const Tree& t, u32 n, int depth, int max_depth, bool show_
     out.push_back('}');
 }
 
+std::string html_escape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (char ch : s) {
+        switch (ch) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            case '\'': out += "&#39;"; break;
+            default: out.push_back(ch); break;
+        }
+    }
+    return out;
+}
+
+std::string csv_field(const std::string& s) {
+    if (s.find_first_of(",\"\r\n") == std::string::npos) return s;
+    std::string out = "\"";
+    for (char ch : s) {
+        if (ch == '"') out += "\"\"";
+        else out.push_back(ch);
+    }
+    out.push_back('"');
+    return out;
+}
+
+std::string percent_text(u64 value, u64 total) {
+    char buf[32];
+    const double pct =
+        total ? 100.0 * static_cast<double>(value) / static_cast<double>(total) : 0.0;
+    std::snprintf(buf, sizeof(buf), "%.4f", pct);
+    return buf;
+}
+
+std::string build_csv(const Tree& t, u32 root, const ReportOptions& ro,
+                      const ScanStats& st, const std::string& target, u64 total,
+                      u64 file_count, u64 dir_count) {
+    std::string out = "\xEF\xBB\xBFkind,path,bytes,percent\n";
+    out += "summary," + csv_field(target) + "," + std::to_string(total) + ",100.0000\n";
+    out += "method," + csv_field(st.method) + ",,,\n";
+    out += "counts,files," + std::to_string(file_count) + ",,\n";
+    out += "counts,dirs," + std::to_string(dir_count) + ",,\n";
+    out += "elapsed,seconds," + std::to_string(st.seconds) + ",,\n";
+
+    if (ro.top > 0) {
+        for (u32 n : top_in_subtree(t, root, true, ro.top)) {
+            if (!ro.show_meta && (t.flags(n) & NF_META)) continue;
+            out += "directory," + csv_field(t.path_of(n)) + "," + std::to_string(t.size(n)) +
+                   "," + percent_text(t.size(n), total) + "\n";
+        }
+        for (u32 n : top_in_subtree(t, root, false, ro.top)) {
+            if (!ro.show_meta && (t.flags(n) & NF_META)) continue;
+            out += "file," + csv_field(t.path_of(n)) + "," + std::to_string(t.size(n)) + "," +
+                   percent_text(t.size(n), total) + "\n";
+        }
+    }
+    return out;
+}
+
+std::string build_html(const Tree& t, u32 root, const ReportOptions& ro,
+                       const ScanStats& st, const std::string& target, u64 total,
+                       u64 file_count, u64 dir_count) {
+    std::string out;
+    out += "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n";
+    out += "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n";
+    out += "<title>DiskScope report</title>\n<style>\n";
+    out += "body{font:14px/1.5 system-ui,Segoe UI,sans-serif;margin:32px;color:#1f2937;background:#f8fafc}\n";
+    out += "h1{font-size:22px;margin:0 0 18px}h2{font-size:16px;margin:28px 0 10px}\n";
+    out += "table{border-collapse:collapse;width:100%;background:#fff;box-shadow:0 1px 3px #0001}\n";
+    out += "th,td{padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:left}\n";
+    out += "th{background:#f1f5f9;font-weight:600}td.num{text-align:right;white-space:nowrap}\n";
+    out += "code{font:12px ui-monospace,Consolas,monospace;word-break:break-all}\n";
+    out += "</style>\n</head>\n<body>\n<h1>DiskScope report</h1>\n";
+    out += "<table><tbody>\n";
+    out += "<tr><th>Target</th><td><code>" + html_escape(target) + "</code></td></tr>\n";
+    out += "<tr><th>Method</th><td>" + html_escape(st.method) + "</td></tr>\n";
+    out += "<tr><th>Files</th><td class=\"num\">" + fmt_int(file_count) + "</td></tr>\n";
+    out += "<tr><th>Directories</th><td class=\"num\">" + fmt_int(dir_count) + "</td></tr>\n";
+    out += "<tr><th>Size</th><td class=\"num\">" + fmt_bytes(total) + "</td></tr>\n";
+    out += "<tr><th>Elapsed</th><td class=\"num\">" + fmt_duration(st.seconds) + "</td></tr>\n";
+    out += "</tbody></table>\n";
+
+    auto append_table = [&](const char* title, bool want_dirs) {
+        if (ro.top == 0) return;
+        out += std::string("<h2>") + title + "</h2>\n<table><thead><tr><th>Path</th>";
+        out += "<th class=\"num\">Size</th><th class=\"num\">Percent</th></tr></thead><tbody>\n";
+        for (u32 n : top_in_subtree(t, root, want_dirs, ro.top)) {
+            if (!ro.show_meta && (t.flags(n) & NF_META)) continue;
+            out += "<tr><td><code>" + html_escape(t.path_of(n)) + "</code></td>";
+            out += "<td class=\"num\">" + fmt_bytes(t.size(n)) + "</td>";
+            out += "<td class=\"num\">" + percent_text(t.size(n), total) + "%</td></tr>\n";
+        }
+        out += "</tbody></table>\n";
+    };
+    append_table("Largest directories", true);
+    append_table("Largest files", false);
+    out += "</body>\n</html>\n";
+    return out;
+}
+
+bool write_output(const std::string& out, const std::string& path) {
+    if (path.empty()) {
+        std::fwrite(out.data(), 1, out.size(), stdout);
+        std::fflush(stdout);
+        return true;
+    }
+    FILE* f = nullptr;
+    fopen_s(&f, path.c_str(), "wb");
+    if (!f) {
+        std::fprintf(stderr, "size: cannot write %s\n", path.c_str());
+        return false;
+    }
+    std::fwrite(out.data(), 1, out.size(), f);
+    std::fclose(f);
+    return true;
+}
+
 }  // namespace
 
-void print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
+bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
                   const std::string& target, const ScanOptions& so) {
     const Tree& t = res.tree;
     const ScanStats& st = res.stats;
@@ -199,7 +317,7 @@ void print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
         }
     }
 
-    if (ro.json) {
+    if (ro.format == ReportFormat::Json) {
         out += "{\"target\":";
         json_escape(out, target.data(), target.size());
         out += ",\"method\":";
@@ -231,9 +349,18 @@ void print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
             out += ",\"bytes\":" + std::to_string(t.size(dirs[i])) + "}";
         }
         out += "]}";
-        std::fwrite(out.data(), 1, out.size(), stdout);
-        std::fputc('\n', stdout);
-        return;
+        out.push_back('\n');
+        return write_output(out, ro.output);
+    }
+
+    if (ro.format == ReportFormat::Csv) {
+        out = build_csv(t, root, ro, st, target, total, file_count, dir_count);
+        return write_output(out, ro.output);
+    }
+
+    if (ro.format == ReportFormat::Html) {
+        out = build_html(t, root, ro, st, target, total, file_count, dir_count);
+        return write_output(out, ro.output);
     }
 
     std::snprintf(line, sizeof(line), "target   %s\n", target.c_str());
@@ -348,8 +475,7 @@ void print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
         render(root, "", 0);
     }
 
-    std::fwrite(out.data(), 1, out.size(), stdout);
-    std::fflush(stdout);
+    return write_output(out, ro.output);
 }
 
 }  // namespace ss
