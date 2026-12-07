@@ -21,7 +21,7 @@ The shipped executables are still named `SizeGui.exe` (GUI) and `size.exe` (CLI)
 
 ## Download and quick start
 
-Download `Size-1.1.0-win-x64.zip` from [Releases](https://github.com/LuuMng/disk-scope/releases), extract it, and run `SizeGui.exe`. Choose a drive or folder, then click **Scan**.
+Download the latest `Size-*-win-x64.zip` from [Releases](https://github.com/LuuMng/disk-scope/releases), extract it, and run `SizeGui.exe`. Choose a drive or folder, then click **Scan**.
 
 Requires Windows 10 1809 or later (Windows 11 recommended). No external dependencies and no administrator rights are needed for normal use.
 

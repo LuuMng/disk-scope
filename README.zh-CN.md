@@ -21,7 +21,7 @@ Windows 磁盘空间分析工具。图形界面用矩形面积图展示目录和
 
 ## 下载与快速开始
 
-从 [Releases](https://github.com/LuuMng/disk-scope/releases) 下载 `Size-1.1.0-win-x64.zip`，解压后双击 `SizeGui.exe`，选择磁盘或文件夹并点击“扫描”。
+从 [Releases](https://github.com/LuuMng/disk-scope/releases) 下载最新的 `Size-*-win-x64.zip`，解压后双击 `SizeGui.exe`，选择磁盘或文件夹并点击“扫描”。
 
 系统要求：Windows 10 1809 或更高版本（Windows 11 效果最佳）。无需安装依赖，也无需管理员权限。
 
