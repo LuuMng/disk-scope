@@ -18,9 +18,13 @@ The shipped executables are still named `SizeGui.exe` (GUI) and `size.exe` (CLI)
 
 ## Download and quick start
 
-Download `Size-1.0.0-win-x64.zip` from [Releases](https://github.com/LuuMng/disk-scope/releases), extract it, and run `SizeGui.exe`. Choose a drive or folder, then click **Scan**.
+Download `Size-1.0.1-win-x64.zip` from [Releases](https://github.com/LuuMng/disk-scope/releases), extract it, and run `SizeGui.exe`. Choose a drive or folder, then click **Scan**.
 
 Requires Windows 10 1809 or later (Windows 11 recommended). No external dependencies and no administrator rights are needed for normal use.
+
+## Screenshot
+
+![DiskScope main window](docs/screenshot.png)
 
 ## CLI usage
 
@@ -60,7 +64,7 @@ From the repository root, run:
 build.bat         :: Build size.exe (Release, static CRT)
 build.bat gui     :: Build the WPF GUI
 build.bat asan    :: Build an AddressSanitizer version for debugging
-pack.bat          :: Build and package Size-1.0.0-win-x64.zip
+pack.bat          :: Build and package Size-1.0.1-win-x64.zip
 ```
 
 The CLI can also be built with CMake:

@@ -3,7 +3,7 @@ rem Builds a self-contained, redistributable package in dist\ and zips it.
 setlocal
 cd /d "%~dp0"
 
-set "VERSION=1.0.0"
+set "VERSION=1.0.1"
 set "PKG=Size-%VERSION%-win-x64"
 
 echo === [1/4] Building CLI (static CRT) ===
@@ -24,6 +24,8 @@ echo === [3/4] Assembling ===
 copy /y "build\size.exe" "dist\size.exe" >nul
 copy /y "README.md" "dist\README.md" >nul
 copy /y "README.zh-CN.md" "dist\README.zh-CN.md" >nul
+if not exist "dist\docs" mkdir "dist\docs"
+copy /y "docs\screenshot.png" "dist\docs\screenshot.png" >nul
 if not exist "dist\SizeGui.exe" goto fail
 
 echo === [4/4] Zipping ===
