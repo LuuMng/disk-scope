@@ -1,6 +1,8 @@
 // common.cpp
 #include "common.h"
 
+#include <cctype>
+
 namespace ss {
 
 static int utf8_len_from_wide(const wchar_t* s, int chars) {
@@ -82,8 +84,31 @@ std::string fmt_rate(double per_sec) {
     return fmt_int(static_cast<u64>(per_sec + 0.5));
 }
 
-std::string win_error(DWORD code) {
-    wchar_t* msg = nullptr;
+bool parse_size(const std::string& text, u64& out) {
+    if (text.empty()) return false;
+    char* end = nullptr;
+    const double v = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || v < 0) return false;
+    while (*end == ' ') ++end;
+    u64 mul = 1;
+    if (*end) {
+        switch (std::toupper(static_cast<unsigned char>(*end))) {
+            case 'K': mul = 1ull << 10; break;
+            case 'M': mul = 1ull << 20; break;
+            case 'G': mul = 1ull << 30; break;
+            case 'T': mul = 1ull << 40; break;
+            case 'B': mul = 1; break;
+            default: return false;
+        }
+        ++end;
+        if (*end && std::toupper(static_cast<unsigned char>(*end)) == 'B') ++end;
+        if (*end) return false;
+    }
+    out = static_cast<u64>(v * static_cast<double>(mul) + 0.5);
+    return true;
+}
+
+std::string win_error(DWORD code) {    wchar_t* msg = nullptr;
     const DWORD n = FormatMessageW(
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
             FORMAT_MESSAGE_IGNORE_INSERTS,

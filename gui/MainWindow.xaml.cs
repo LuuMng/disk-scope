@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -20,7 +21,8 @@ public partial class MainWindow : Window
     private readonly Style _crumbStyle;
     private readonly Dictionary<int, Brush> _brushes = new();
 
-    private static readonly Regex WalkRx = new(@"([\d,]+)\s+entries", RegexOptions.Compiled);
+    private static readonly Regex WalkRx = new(@"([\d,]+)\s+(?:entries|个条目)",
+                                               RegexOptions.Compiled);
     private static readonly Regex MftRx = new(@"([\d.]+)%", RegexOptions.Compiled);
 
     // Palette dependent; reloaded from the active theme dictionary.
@@ -75,6 +77,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ApplyLanguage();
         FitToWorkArea();
         _cli = ScanRunner.FindCli();
         _crumbStyle = (Style)FindResource("CrumbButton");
@@ -105,6 +108,54 @@ public partial class MainWindow : Window
         ItemTree.MouseRightButtonUp += ItemTree_MouseRightButtonUp;
         TreemapCanvas.MouseRightButtonUp += TreemapCanvas_MouseRightButtonUp;
         PreviewKeyDown += OnPreviewKeyDown;
+    }
+
+    /// <summary>Pushes the active language into every static surface once.</summary>
+    private void ApplyLanguage()
+    {
+        Title = Strings.Title;
+        AutomationProperties.SetName(this, Strings.Title);
+
+        PathLabel.Text = Strings.PathLabel;
+        AutomationProperties.SetName(PathBox, Strings.PathAutomation);
+
+        BrowseButton.Content = Strings.Browse;
+        AutomationProperties.SetName(BrowseButton, Strings.BrowseAutomation);
+
+        ScanButton.Content = Strings.Scan;
+        ScanButton.ToolTip = Strings.ScanTip;
+        AutomationProperties.SetName(ScanButton, Strings.ScanAutomation);
+
+        LogicalCheck.Content = Strings.Logical;
+        LogicalCheck.ToolTip = Strings.LogicalTip;
+
+        AdminButton.Content = Strings.AdminRun;
+        AdminButton.ToolTip = Strings.AdminTip;
+        AutomationProperties.SetName(AdminButton, Strings.AdminAutomation);
+
+        ThemeLightButton.ToolTip = Strings.ThemeLight;
+        AutomationProperties.SetName(ThemeLightButton, Strings.ThemeLight);
+        ThemeDarkButton.ToolTip = Strings.ThemeDark;
+        AutomationProperties.SetName(ThemeDarkButton, Strings.ThemeDark);
+        ThemeSystemButton.ToolTip = Strings.ThemeSystem;
+        AutomationProperties.SetName(ThemeSystemButton, Strings.ThemeSystemAutomation);
+
+        StatusText.Text = Strings.StatusInitial;
+        HintText.Text = Strings.HintInitial;
+
+        EmptyTitle.Text = Strings.EmptyTitle;
+        EmptySubtitle.Text = Strings.EmptyHint;
+
+        FilterLabel.Text = Strings.FilterLabel;
+        SearchBox.ToolTip = Strings.SearchTip;
+        AutomationProperties.SetName(SearchBox, Strings.SearchAutomation);
+        SearchPlaceholder.Text = Strings.SearchPlaceholder;
+
+        NameHeader.Text = Strings.ColumnName;
+        SizeHeader.Text = Strings.ColumnSize;
+        ShareHeader.Text = Strings.ColumnShare;
+        AutomationProperties.SetName(ItemTree, Strings.TreeAutomation);
+        ItemTree.InvalidateVisual();
     }
 
     /// <summary>Keeps the window inside the work area on smaller displays.</summary>
@@ -262,16 +313,16 @@ public partial class MainWindow : Window
         ApplyWindowChrome();
 
         if (!File.Exists(_cli))
-            StatusText.Text = "找不到 size.exe，请把它放到本程序同目录或 build 目录下。";
+            StatusText.Text = Strings.CliMissing;
 
         if (ScanRunner.IsElevated())
         {
-            AdminButton.Content = "已以管理员运行";
+            AdminButton.Content = Strings.AdminActive;
             AdminButton.IsEnabled = false;
         }
         else
         {
-            HintText.Text = "标准权限：走目录遍历（约 13 s/全盘）。以管理员运行可读 $MFT（约 5 s）。";
+            HintText.Text = Strings.ElevatedHint;
         }
     }
 
@@ -279,7 +330,7 @@ public partial class MainWindow : Window
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "选择要分析的文件夹" };
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Strings.FolderDialogTitle };
         var current = PathBox.Text.Trim().Trim('"');
         if (Directory.Exists(current)) dialog.InitialDirectory = current;
         if (dialog.ShowDialog(this) != true) return;
@@ -306,7 +357,7 @@ public partial class MainWindow : Window
     {
         if (!ScanRunner.RelaunchElevated())
         {
-            StatusText.Text = "提权被取消，继续使用目录遍历模式。";
+            StatusText.Text = Strings.ElevationCancelled;
             return;
         }
         Application.Current.Shutdown();
@@ -320,20 +371,20 @@ public partial class MainWindow : Window
         if (path.Length == 0) return;
         if (!Directory.Exists(path))
         {
-            StatusText.Text = "路径不存在：" + path;
+            StatusText.Text = Strings.PathMissing(path);
             return;
         }
 
         _busy = true;
         _scanCts = new CancellationTokenSource();
         var ct = _scanCts.Token;
-        ScanButton.Content = "取消";
-        ScanButton.ToolTip = "取消扫描";
+        ScanButton.Content = Strings.Cancel;
+        ScanButton.ToolTip = Strings.CancelTip;
         BrowseButton.IsEnabled = false;
         SearchBox.IsEnabled = false;
         ScanProgress.Visibility = Visibility.Visible;
         ScanProgress.IsIndeterminate = true;
-        StatusText.Text = "正在扫描 " + path + " …";
+        StatusText.Text = Strings.Scanning(path);
 
         var treeFile = string.Empty;
         try
@@ -345,7 +396,7 @@ public partial class MainWindow : Window
 
             if (!outcome.Ok)
             {
-                StatusText.Text = "扫描失败：" + outcome.Message;
+                StatusText.Text = Strings.ScanFailed(outcome.Message);
                 return;
             }
 
@@ -356,15 +407,15 @@ public partial class MainWindow : Window
             _brushes.Clear();
             RenderAll();
             FadeContent();
-            HintText.Text = $"扫描完成 · {outcome.Seconds:F2} s · {store.Count:N0} 个条目";
+            HintText.Text = Strings.ScanDone(outcome.Seconds, store.Count);
         }
         catch (OperationCanceledException)
         {
-            StatusText.Text = "扫描已取消。";
+            StatusText.Text = Strings.ScanCancelled;
         }
         catch (Exception ex)
         {
-            StatusText.Text = "扫描失败：" + ex.Message;
+            StatusText.Text = Strings.ScanFailed(ex.Message);
         }
         finally
         {
@@ -372,8 +423,8 @@ public partial class MainWindow : Window
             _scanCts?.Dispose();
             _scanCts = null;
             _busy = false;
-            ScanButton.Content = "扫描";
-            ScanButton.ToolTip = "开始扫描 (F5)";
+            ScanButton.Content = Strings.Scan;
+            ScanButton.ToolTip = Strings.ScanTip;
             ScanButton.IsEnabled = true;
             BrowseButton.IsEnabled = true;
             SearchBox.IsEnabled = true;
@@ -400,7 +451,7 @@ public partial class MainWindow : Window
         var walk = WalkRx.Match(line);
         if (walk.Success)
         {
-            StatusText.Text = "已发现 " + walk.Groups[1].Value + " 个条目…";
+            StatusText.Text = Strings.FoundEntries(walk.Groups[1].Value);
             return;
         }
 
@@ -451,9 +502,8 @@ public partial class MainWindow : Window
         {
             if (_filter.Length == 0 || MatchesFilter(child)) visible++;
         }
-        var filterNote = _filter.Length > 0 ? $"   筛选“{_filter}” · {visible:N0} 项" : "";
-        StatusText.Text = $"{pathText}    {Fmt.Size(_store.Size(_current))}    " +
-                          $"{visible:N0} 个项目{filterNote}";
+        StatusText.Text = Strings.DirectoryStatus(pathText, Fmt.Size(_store.Size(_current)),
+                                                  visible, _filter);
     }
 
     private void ShowSelectionStatus()
@@ -634,7 +684,7 @@ public partial class MainWindow : Window
 
             if (r.Width > 56 && r.Height > 18)
             {
-                var name = isOther ? $"其余 {otherCount:N0} 项" : _store.Name(tile.Node);
+                var name = isOther ? Strings.OtherTiles(otherCount) : _store.Name(tile.Node);
                 var size = Fmt.Size(isOther ? total - shown : _store.Size(tile.Node));
                 box.Child = new TextBlock
                 {
@@ -649,7 +699,7 @@ public partial class MainWindow : Window
             }
 
             box.ToolTip = isOther
-                ? $"其余 {otherCount:N0} 项，共 {Fmt.Size(total - shown)}"
+                ? Strings.OtherTilesTip(otherCount, Fmt.Size(total - shown))
                 : $"{_store.PathOf(tile.Node)}\n{Fmt.Size(_store.Size(tile.Node))}";
 
             box.MouseLeftButtonDown += (s, e) =>
@@ -874,7 +924,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "无法打开资源管理器：" + ex.Message;
+            StatusText.Text = Strings.RevealFailed(ex.Message);
         }
     }
 
@@ -942,17 +992,17 @@ public partial class MainWindow : Window
         var path = _store.PathOf(node);
         var name = _store.Name(node).TrimEnd('\\');
 
-        menu.Items.Add(MenuItemFor("打开", "\uE8E5", () => OpenItem(node), "Enter"));
-        menu.Items.Add(MenuItemFor("在资源管理器中显示", "\uE838", () => RevealPath(path)));
-        menu.Items.Add(MenuItemFor("复制路径", "\uE8C8", () => CopyText(path), "Ctrl+C"));
-        menu.Items.Add(MenuItemFor("复制名称", "\uE8C8", () => CopyText(name)));
+        menu.Items.Add(MenuItemFor(Strings.MenuOpen, "\uE8E5", () => OpenItem(node), "Enter"));
+        menu.Items.Add(MenuItemFor(Strings.MenuReveal, "\uE838", () => RevealPath(path)));
+        menu.Items.Add(MenuItemFor(Strings.MenuCopyPath, "\uE8C8", () => CopyText(path), "Ctrl+C"));
+        menu.Items.Add(MenuItemFor(Strings.MenuCopyName, "\uE8C8", () => CopyText(name)));
         menu.Items.Add(new Separator());
 
-        var delete = MenuItemFor("删除（移至回收站）", "\uE74D", () => DeletePath(path));
+        var delete = MenuItemFor(Strings.MenuDelete, "\uE74D", () => DeletePath(path));
         delete.IsEnabled = node != _current && node != _store.Root;
         menu.Items.Add(delete);
 
-        menu.Items.Add(MenuItemFor("属性", "\uE946", () => ShowProperties(path)));
+        menu.Items.Add(MenuItemFor(Strings.MenuProperties, "\uE946", () => ShowProperties(path)));
         return menu;
     }
 
@@ -971,7 +1021,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "无法打开：" + ex.Message;
+            StatusText.Text = Strings.OpenFailed(ex.Message);
         }
     }
 
@@ -986,7 +1036,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "无法打开资源管理器：" + ex.Message;
+            StatusText.Text = Strings.RevealFailed(ex.Message);
         }
     }
 
@@ -995,11 +1045,11 @@ public partial class MainWindow : Window
         try
         {
             Clipboard.SetText(text);
-            StatusText.Text = "已复制：" + text;
+            StatusText.Text = Strings.Copied(text);
         }
         catch (Exception ex)
         {
-            StatusText.Text = "复制失败：" + ex.Message;
+            StatusText.Text = Strings.CopyFailed(ex.Message);
         }
     }
 
@@ -1008,7 +1058,7 @@ public partial class MainWindow : Window
         reason = string.Empty;
         if (_store is null)
         {
-            reason = "没有可用的扫描结果。";
+            reason = Strings.NoScanResult;
             return false;
         }
 
@@ -1021,31 +1071,31 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            reason = "路径无效：" + ex.Message;
+            reason = Strings.InvalidPath(ex.Message);
             return false;
         }
 
         if (full.Length == 0 || root.Length == 0)
         {
-            reason = "路径无效。";
+            reason = Strings.InvalidPathShort;
             return false;
         }
         if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
         {
-            reason = "不能删除扫描根目录。";
+            reason = Strings.CannotDeleteRoot;
             return false;
         }
 
         var prefix = root + Path.DirectorySeparatorChar;
         if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
         {
-            reason = "目标不在扫描目录内。";
+            reason = Strings.OutsideRoot;
             return false;
         }
 
         if (!Directory.Exists(full) && !File.Exists(full))
         {
-            reason = "目标已不存在，正在重新扫描。";
+            reason = Strings.TargetGone;
             _ = ScanAsync();
             return false;
         }
@@ -1056,7 +1106,7 @@ public partial class MainWindow : Window
     {
         if (!TryValidateDeleteTarget(path, out var reason))
         {
-            StatusText.Text = "未删除：" + reason;
+            StatusText.Text = Strings.NotDeleted(reason);
             return;
         }
 
@@ -1078,7 +1128,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "删除失败：" + ex.Message;
+            StatusText.Text = Strings.DeleteFailed(ex.Message);
         }
     }
 
@@ -1094,7 +1144,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = "无法显示属性：" + ex.Message;
+            StatusText.Text = Strings.PropertiesFailed(ex.Message);
         }
     }
 

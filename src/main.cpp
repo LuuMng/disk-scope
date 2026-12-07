@@ -7,16 +7,61 @@
 #include <vector>
 
 #include "common.h"
+#include "dupes.h"
+#include "lang.h"
 #include "mft.h"
 #include "report.h"
+#include "snapshot.h"
 #include "tree.h"
 #include "walk.h"
 
 namespace {
 
-constexpr const char* kVersion = "1.0.1";
+constexpr const char* kVersion = "1.1.0";
 
 void print_help() {
+    if (ss::is_zh()) {
+        std::printf(
+            "size %s - 快速磁盘占用扫描\n"
+            "\n"
+            "用法: size [选项] [路径]\n"
+            "\n"
+            "路径默认为 C:\\（尽可能扫描整个卷）。\n"
+            "\n"
+            "选项\n"
+            "  -t, --top <n>          每节显示的行数（默认 15，0 关闭）\n"
+            "  -d, --depth <n>        目录树渲染深度（默认 3，0 关闭）\n"
+            "  -p, --per-level <n>    每层渲染的子项数（默认 8）\n"
+            "  -n, --min-size <size>  隐藏小于 <size> 的条目（如 100M）\n"
+            "  -a, --all              显示 NTFS 元数据记录（$MFT、$LogFile 等）\n"
+            "  -l, --logical          报告逻辑大小而不是磁盘占用\n"
+            "  -m, --method <m>       auto | mft | api（默认 auto）\n"
+            "  -T, --threads <n>      遍历线程数（默认 min(核数, 8)）\n"
+            "  -j, --json             机器可读输出\n"
+            "  -o, --output <file>    把报告写入 <file>（默认 stdout）\n"
+            "      --format <fmt>     text | json | csv | html（默认按扩展名）\n"
+            "      --lang <l>         auto | en | zh（默认 auto）\n"
+            "      --no-progress      不绘制实时进度行\n"
+            "      --no-dedupe        每条硬链接路径各计一次，而不是只算一次数据\n"
+            "      --cross-check      用 API 再扫一遍并打印差异\n"
+            "      --dump <file>      把每个文件的“<字节>\\t<路径>”写入 <file>\n"
+            "      --export <file>    把整棵树导出为二进制（GUI 使用）\n"
+            "      --dupes            归并内容完全相同的文件（阈值取 -n，默认 1K）\n"
+            "      --snapshot <file>  保存本次扫描的快照，供以后 --compare 使用\n"
+            "      --compare <file>   与 --snapshot 生成的快照对比\n"
+            "      --progress         即使 stderr 是管道也强制显示进度行\n"
+            "      --self-test        向 $MFT 解析器输入损坏记录\n"
+            "  -h, --help             显示本帮助\n"
+            "  -V, --version          版本\n"
+            "\n"
+            "工作原理\n"
+            "  在 NTFS 卷上直接读取 $MFT（需要提权）：每个文件记录自带名称、\n"
+            "  父目录和分配大小，因此整卷只需几十次连续的 4 MiB 读取，而不是\n"
+            "  每个目录项一次系统调用。其他情况回退到多线程的\n"
+            "  NtQueryDirectoryFile 遍历。\n",
+            kVersion);
+        return;
+    }
     std::printf(
         "size %s - fast disk usage scanner\n"
         "\n"
@@ -36,11 +81,15 @@ void print_help() {
         "  -j, --json             machine readable output\n"
         "  -o, --output <file>    write the report to <file> (default stdout)\n"
         "      --format <fmt>     text | json | csv | html (default: by extension)\n"
+        "      --lang <l>         auto | en | zh (default auto)\n"
         "      --no-progress      never draw the live progress line\n"
         "      --no-dedupe        count every hard link path instead of the payload once\n"
         "      --cross-check      rescan with the API and print the difference\n"
         "      --dump <file>      write \"<bytes>\\t<path>\" for every file to <file>\n"
         "      --export <file>    write the whole tree as a binary blob (used by the GUI)\n"
+        "      --dupes            group byte-identical files (min size from -n, default 1K)\n"
+        "      --snapshot <file>  save a snapshot of the scanned tree for later --compare\n"
+        "      --compare <file>   diff this scan against a snapshot made by --snapshot\n"
         "      --progress         force the progress line even when stderr is a pipe\n"
         "      --self-test        feed corrupted records to the $MFT parser\n"
         "  -h, --help             this text\n"
@@ -73,36 +122,15 @@ struct Args {
     bool version = false;
     bool self_test = false;
     bool force_progress = false;
+    bool dupes = false;
     unsigned self_iters = 200000;
     std::string dump;
     std::string export_bin;
+    std::string snapshot;
+    std::string compare;
     std::string output;
     std::string format;
 };
-
-bool parse_size(const std::string& s, ss::u64& out) {
-    if (s.empty()) return false;
-    char* end = nullptr;
-    const double v = std::strtod(s.c_str(), &end);
-    if (end == s.c_str() || v < 0) return false;
-    while (*end == ' ') ++end;
-    ss::u64 mul = 1;
-    if (*end) {
-        switch (toupper(static_cast<unsigned char>(*end))) {
-            case 'K': mul = 1ull << 10; break;
-            case 'M': mul = 1ull << 20; break;
-            case 'G': mul = 1ull << 30; break;
-            case 'T': mul = 1ull << 40; break;
-            case 'B': mul = 1; break;
-            default: return false;
-        }
-        ++end;
-        if (*end && toupper(static_cast<unsigned char>(*end)) == 'B') ++end;
-        if (*end) return false;
-    }
-    out = static_cast<ss::u64>(v * static_cast<double>(mul) + 0.5);
-    return true;
-}
 
 bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
     std::vector<std::string> args;
@@ -126,7 +154,7 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
         auto value = [&](const char* name) -> std::string {
             if (has_inline) return inline_val;
             if (i + 1 >= args.size()) {
-                err = std::string("missing value for ") + name;
+                err = std::string(ss::tr("missing value for ", "缺少参数值：")) + name;
                 return std::string();
             }
             return args[++i];
@@ -138,11 +166,12 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
             char* end = nullptr;
             const long long n = std::strtoll(v.c_str(), &end, 10);
             if (end == v.c_str() || *end) {
-                err = std::string("bad numeric value for ") + name + ": " + v;
+                err = std::string(ss::tr("bad numeric value for ", "参数数值无效：")) + name +
+                      ": " + v;
                 return false;
             }
             if (n < lo || n > hi) {
-                err = std::string("value out of range for ") + name;
+                err = std::string(ss::tr("value out of range for ", "参数超出范围：")) + name;
                 return false;
             }
             out = n;
@@ -168,8 +197,8 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
             a.threads = static_cast<int>(n);
         } else if (key == "-n" || key == "--min-size") {
             const std::string v = value(key.c_str());
-            if (!parse_size(v, a.min_size)) {
-                err = "bad size value for " + key + ": " + v;
+            if (!ss::parse_size(v, a.min_size)) {
+                err = std::string(ss::tr("bad size value for ", "大小格式无效：")) + key + ": " + v;
                 return false;
             }
         } else if (key == "-a" || key == "--all") {
@@ -181,20 +210,35 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
         } else if (key == "-o" || key == "--output") {
             a.output = value(key.c_str());
             if (a.output.empty()) {
-                err = "missing file name for " + key;
+                err = std::string(ss::tr("missing file name for ", "缺少文件名：")) + key;
                 return false;
             }
         } else if (key == "--format") {
             const std::string v = value(key.c_str());
             if (v != "text" && v != "json" && v != "csv" && v != "html") {
-                err = "unknown format: " + v + " (text|json|csv|html)";
+                err = std::string(ss::tr("unknown format: ", "未知格式：")) + v +
+                      ss::tr(" (text|json|csv|html)", "（text|json|csv|html）");
                 return false;
             }
             a.format = v;
+        } else if (key == "--lang") {
+            const std::string v = value(key.c_str());
+            if (v == "zh" || v == "zh-cn" || v == "zh-hans") {
+                ss::set_lang(ss::Lang::Zh);
+            } else if (v == "en" || v == "en-us") {
+                ss::set_lang(ss::Lang::En);
+            } else if (v != "auto") {
+                err = std::string(ss::tr("unknown language: ", "未知语言：")) + v +
+                      ss::tr(" (auto|en|zh)", "（auto|en|zh）");
+                return false;
+            } else {
+                ss::set_lang(ss::detect_system_lang());
+            }
         } else if (key == "-m" || key == "--method") {
             const std::string v = value(key.c_str());
             if (v != "auto" && v != "mft" && v != "api") {
-                err = "unknown method: " + v + " (auto|mft|api)";
+                err = std::string(ss::tr("unknown method: ", "未知方法：")) + v +
+                      ss::tr(" (auto|mft|api)", "（auto|mft|api）");
                 return false;
             }
             a.method = v;
@@ -204,6 +248,20 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
             a.export_bin = value(key.c_str());
             if (a.export_bin.empty()) {
                 err = "missing file name for --export";
+                return false;
+            }
+        } else if (key == "--dupes") {
+            a.dupes = true;
+        } else if (key == "--snapshot") {
+            a.snapshot = value(key.c_str());
+            if (a.snapshot.empty()) {
+                err = std::string(ss::tr("missing file name for ", "缺少文件名：")) + key;
+                return false;
+            }
+        } else if (key == "--compare") {
+            a.compare = value(key.c_str());
+            if (a.compare.empty()) {
+                err = std::string(ss::tr("missing file name for ", "缺少文件名：")) + key;
                 return false;
             }
         } else if (key == "--no-progress") {
@@ -218,7 +276,8 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
                 char* end = nullptr;
                 const long count = std::strtol(inline_val.c_str(), &end, 10);
                 if (end == inline_val.c_str() || *end || count <= 0) {
-                    err = "bad record count for --self-test";
+                    err = ss::tr("bad record count for --self-test",
+                                 "记录数量无效：--self-test");
                     return false;
                 }
                 a.self_iters = static_cast<unsigned>(std::min(50000000L, count));
@@ -226,16 +285,16 @@ bool parse_args(int argc, wchar_t** argv, Args& a, std::string& err) {
         } else if (key == "--dump") {
             a.dump = value(key.c_str());
             if (a.dump.empty()) {
-                err = "missing file name for --dump";
+                err = std::string(ss::tr("missing file name for ", "缺少文件名：")) + key;
                 return false;
             }
         } else if (!key.empty() && key[0] == '-') {
-            err = "unknown option: " + key;
+            err = std::string(ss::tr("unknown option: ", "未知选项：")) + key;
             return false;
         } else if (a.path.empty()) {
             a.path = args[i];
         } else {
-            err = "unexpected argument: " + args[i];
+            err = std::string(ss::tr("unexpected argument: ", "多余的参数：")) + args[i];
             return false;
         }
         if (!err.empty()) return false;
@@ -251,7 +310,8 @@ bool write_line(const std::string& line, const std::string& path) {
     FILE* f = nullptr;
     fopen_s(&f, path.c_str(), "wb");
     if (!f) {
-        std::fprintf(stderr, "size: cannot write %s\n", path.c_str());
+        std::fprintf(stderr, ss::tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
+                     path.c_str());
         return false;
     }
     std::fwrite(line.data(), 1, line.size(), f);
@@ -264,7 +324,8 @@ void dump_files(const ss::Tree& t, ss::u32 root, const std::string& out_path) {
     FILE* f = nullptr;
     fopen_s(&f, out_path.c_str(), "wb");
     if (!f) {
-        std::fprintf(stderr, "size: cannot write %s\n", out_path.c_str());
+        std::fprintf(stderr, ss::tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
+                     out_path.c_str());
         return;
     }
     std::vector<ss::u32> stack;
@@ -298,7 +359,8 @@ void export_tree(const ss::Tree& t, ss::u32 root, const std::string& out_path) {
     FILE* f = nullptr;
     fopen_s(&f, out_path.c_str(), "wb");
     if (!f) {
-        std::fprintf(stderr, "size: cannot write %s\n", out_path.c_str());
+        std::fprintf(stderr, ss::tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
+                     out_path.c_str());
         return;
     }
     const ss::u32 count = t.count();
@@ -345,6 +407,7 @@ std::wstring normalize_path(const std::wstring& in) {
 int wmain(int argc, wchar_t** argv) {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
+    ss::set_lang(ss::detect_system_lang());
 
     Args a;
     std::string err;
@@ -355,7 +418,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (a.self_test) {
         const ss::u64 links = ss::self_test_mft(a.self_iters, 1);
-        std::printf("self-test ok: %u corrupted records parsed, %s name links recovered\n",
+        std::printf(ss::tr("self-test ok: %u corrupted records parsed, %s name links recovered\n",
+                           "自检通过：解析 %u 条损坏记录，恢复 %s 条名称链接\n"),
                     a.self_iters, ss::fmt_int(links).c_str());
         return 0;
     }
@@ -371,7 +435,9 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring input = a.path.empty() ? std::wstring(L"C:\\") : ss::to_wide(a.path);
     const std::wstring full = normalize_path(input);
     if (full.size() < 2 || full[1] != L':') {
-        std::fprintf(stderr, "size: '%s' is not on a local drive; only drive letters are supported\n",
+        std::fprintf(stderr,
+                     ss::tr("size: '%s' is not on a local drive; only drive letters are supported\n",
+                            "size: '%s' 不在本地驱动器上；只支持盘符路径\n"),
                      ss::to_utf8(full).c_str());
         return 1;
     }
@@ -393,10 +459,14 @@ int wmain(int argc, wchar_t** argv) {
         if (!opt.progress || a.json) return;
         if (total > 0) {
             const double pct = 100.0 * static_cast<double>(done) / static_cast<double>(total);
-            std::fprintf(stderr, "\r  reading $MFT  %5.1f%%  %s / %s records          ", pct,
-                         ss::fmt_int(done).c_str(), ss::fmt_int(total).c_str());
+            std::fprintf(stderr,
+                         ss::tr("\r  reading $MFT  %5.1f%%  %s / %s records          ",
+                                "\r  读取 $MFT    %5.1f%%  %s / %s 条记录          "),
+                         pct, ss::fmt_int(done).c_str(), ss::fmt_int(total).c_str());
         } else {
-            std::fprintf(stderr, "\r  walking       %s entries          ",
+            std::fprintf(stderr,
+                         ss::tr("\r  walking       %s entries          ",
+                                "\r  遍历中        %s 个条目          "),
                          ss::fmt_int(done).c_str());
         }
         progress_drawn = true;
@@ -421,7 +491,8 @@ int wmain(int argc, wchar_t** argv) {
         if (!ok) {
             std::fprintf(stderr, "mft: %s\n", scan_err.c_str());
             if (a.method == "mft") return 1;
-            std::fprintf(stderr, "falling back to the directory walk\n");
+            std::fprintf(stderr, ss::tr("falling back to the directory walk\n",
+                                        "回退到目录遍历\n"));
         }
     }
     if (!ok) {
@@ -429,7 +500,8 @@ int wmain(int argc, wchar_t** argv) {
         ok = ss::scan_api(label, opt, result, scan_err, progress);
         clear_progress();
         if (!ok) {
-            std::fprintf(stderr, "size: scan failed: %s\n", scan_err.c_str());
+            std::fprintf(stderr, ss::tr("size: scan failed: %s\n", "size: 扫描失败：%s\n"),
+                         scan_err.c_str());
             return 1;
         }
     }
@@ -440,7 +512,10 @@ int wmain(int argc, wchar_t** argv) {
         bool found = false;
         root = result.tree.resolve(rel, &found);
         if (!found) {
-            std::fprintf(stderr, "size: '%s' was not found in $MFT\n", label.c_str());
+            std::fprintf(stderr,
+                         ss::tr("size: '%s' was not found in $MFT\n",
+                                "size: 在 $MFT 中找不到 '%s'\n"),
+                         label.c_str());
             return 1;
         }
     }
@@ -484,16 +559,88 @@ int wmain(int argc, wchar_t** argv) {
     if (!a.dump.empty()) dump_files(result.tree, root, a.dump);
     if (!a.export_bin.empty()) export_tree(result.tree, root, a.export_bin);
 
+    if (!a.snapshot.empty()) {
+        std::string snap_err;
+        if (!ss::save_snapshot(result.tree, root, a.snapshot, snap_err)) {
+            std::fprintf(stderr, ss::tr("snapshot: %s\n", "快照：%s\n"), snap_err.c_str());
+            return 1;
+        }
+        std::fprintf(stderr, ss::tr("snapshot: wrote %s\n", "快照：已写入 %s\n"),
+                     a.snapshot.c_str());
+    }
+
+    ss::DuplicateResult dupes;
+    if (a.dupes) {
+        ss::DuplicateOptions dopt;
+        dopt.min_size = a.min_size > 0 ? a.min_size : 1024;
+        dopt.show_meta = a.all;
+        std::fprintf(stderr,
+                     ss::tr("duplicates: hashing files of %s or more that share a size...\n",
+                            "重复文件：正在对 %s 以上、大小相同的文件计算哈希…\n"),
+                     ss::fmt_bytes(dopt.min_size).c_str());
+
+        size_t hash_pct = 101;
+        auto dupe_progress = [&](size_t done, size_t total) {
+            if (!opt.progress || a.json || total == 0) return;
+            const size_t pct = 100 * done / total;
+            if (pct == hash_pct) return;
+            hash_pct = pct;
+            std::fprintf(stderr,
+                         ss::tr("\r  hashing  %3zu%%  %s / %s files          ",
+                                "\r  计算哈希 %3zu%%  %s / %s 个文件          "),
+                         pct, ss::fmt_int(done).c_str(), ss::fmt_int(total).c_str());
+            progress_drawn = true;
+        };
+
+        std::string dupe_err;
+        if (!ss::find_duplicates(result.tree, root, dopt, dupes, dupe_err, dupe_progress)) {
+            clear_progress();
+            std::fprintf(stderr, ss::tr("dupes: %s\n", "重复文件：%s\n"), dupe_err.c_str());
+            return 1;
+        }
+        clear_progress();
+        std::fprintf(stderr,
+                     ss::tr("duplicates: %s files hashed, %s groups, %s reclaimable\n",
+                            "重复文件：已计算 %s 个文件，%s 组，可回收 %s\n"),
+                     ss::fmt_int(dupes.hashed_files).c_str(),
+                     ss::fmt_int(static_cast<ss::u64>(dupes.groups.size())).c_str(),
+                     ss::fmt_bytes(dupes.wasted_bytes).c_str());
+        if (dupes.errors) {
+            std::fprintf(stderr, ss::tr("duplicates: %s files could not be read\n",
+                                        "重复文件：%s 个文件无法读取\n"),
+                         ss::fmt_int(dupes.errors).c_str());
+        }
+        ro.duplicates = &dupes;
+    }
+
+    ss::CompareResult compare;
+    if (!a.compare.empty()) {
+        ss::Tree baseline;
+        ss::u32 baseline_root = 0;
+        std::string base_err;
+        if (!ss::load_snapshot(a.compare, baseline, baseline_root, base_err)) {
+            std::fprintf(stderr, ss::tr("compare: %s\n", "快照对比：%s\n"), base_err.c_str());
+            return 1;
+        }
+        compare = ss::compare_snapshots(result.tree, root, baseline, baseline_root, a.compare,
+                                        a.all);
+        ro.compare = &compare;
+    }
+
     if (!ss::print_report(result, root, ro, label, opt)) return 1;
 
     if (a.cross_check) {
-        std::fprintf(stderr, "cross-check: walking '%s' through the API...\n", label.c_str());
+        std::fprintf(stderr,
+                     ss::tr("cross-check: walking '%s' through the API...\n",
+                            "交叉校验：正在用 API 遍历 '%s'…\n"),
+                     label.c_str());
         ss::ScanOptions api_opt = opt;
         api_opt.progress = false;
         ss::ScanResult api_res;
         std::string api_err;
         if (!ss::scan_api(label, api_opt, api_res, api_err, nullptr)) {
-            std::fprintf(stderr, "cross-check failed: %s\n", api_err.c_str());
+            std::fprintf(stderr, ss::tr("cross-check failed: %s\n", "交叉校验失败：%s\n"),
+                         api_err.c_str());
             return 1;
         }
         const ss::u64 a_bytes = result.tree.size(root);
@@ -503,7 +650,8 @@ int wmain(int argc, wchar_t** argv) {
                                            static_cast<double>(a_bytes) -
                                        100.0
                                  : 0.0;
-        std::printf("\ncross-check\n  mft  %16s\n  api  %16s\n  delta %+.4f%%\n",
+        std::printf(ss::tr("\ncross-check\n  mft  %16s\n  api  %16s\n  delta %+.4f%%\n",
+                           "\n交叉校验\n  mft  %16s\n  api  %16s\n  偏差 %+.4f%%\n"),
                     ss::fmt_bytes(a_bytes).c_str(), ss::fmt_bytes(b_bytes).c_str(), delta);
     }
     return 0;

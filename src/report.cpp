@@ -1,6 +1,10 @@
 // report.cpp
 #include "report.h"
 
+#include "dupes.h"
+#include "lang.h"
+#include "snapshot.h"
+
 #include <cstdio>
 
 namespace ss {
@@ -224,6 +228,46 @@ std::string build_csv(const Tree& t, u32 root, const ReportOptions& ro,
                    percent_text(t.size(n), total) + "\n";
         }
     }
+
+    if (ro.duplicates) {
+        out += "duplicate-summary," + std::to_string(ro.duplicates->groups.size()) +
+               " groups," + std::to_string(ro.duplicates->wasted_bytes) + "," +
+               percent_text(ro.duplicates->wasted_bytes, total) + "\n";
+        for (const DuplicateGroup& group : ro.duplicates->groups) {
+            for (u32 n : group.nodes) {
+                out += "duplicate," + csv_field(t.path_of(n)) + "," +
+                       std::to_string(group.size) + "," +
+                       percent_text(group.size, total) + "\n";
+            }
+        }
+    }
+
+    if (ro.compare) {
+        out += "compare-summary,added," + std::to_string(ro.compare->added_bytes) + "," +
+               percent_text(ro.compare->added_bytes, total) + "\n";
+        out += "compare-summary,removed," + std::to_string(ro.compare->removed_bytes) + "," +
+               percent_text(ro.compare->removed_bytes, total) + "\n";
+        out += "compare-summary,grown," + std::to_string(ro.compare->grown_bytes) + "," +
+               percent_text(ro.compare->grown_bytes, total) + "\n";
+        out += "compare-summary,shrank," + std::to_string(ro.compare->shrank_bytes) + "," +
+               percent_text(ro.compare->shrank_bytes, total) + "\n";
+
+        auto append_entries = [&](const char* kind, const std::vector<CompareEntry>& entries,
+                                  const std::function<u64(const CompareEntry&)>& bytes_of) {
+            for (const CompareEntry& e : entries) {
+                out += kind + std::string(",") + csv_field(e.path) + "," +
+                       std::to_string(bytes_of(e)) + ",\n";
+            }
+        };
+        append_entries("compare-added", ro.compare->added,
+                       [](const CompareEntry& e) { return e.after; });
+        append_entries("compare-removed", ro.compare->removed,
+                       [](const CompareEntry& e) { return e.before; });
+        append_entries("compare-grown", ro.compare->grown,
+                       [](const CompareEntry& e) { return e.after - e.before; });
+        append_entries("compare-shrank", ro.compare->shrank,
+                       [](const CompareEntry& e) { return e.before - e.after; });
+    }
     return out;
 }
 
@@ -264,8 +308,190 @@ std::string build_html(const Tree& t, u32 root, const ReportOptions& ro,
     };
     append_table("Largest directories", true);
     append_table("Largest files", false);
+
+    if (ro.duplicates && !ro.duplicates->groups.empty()) {
+        out += "<h2>Duplicate files</h2>\n";
+        out += "<p>" + fmt_int(ro.duplicates->groups.size()) + " groups, " +
+               fmt_bytes(ro.duplicates->wasted_bytes) + " reclaimable</p>\n";
+        out += "<table><thead><tr><th>Path</th><th class=\"num\">Size</th>";
+        out += "<th class=\"num\">Group</th><th class=\"num\">Waste</th></tr></thead><tbody>\n";
+        const size_t groups = std::min<size_t>(ro.duplicates->groups.size(),
+                                               ro.top > 0 ? ro.top : 15);
+        for (size_t i = 0; i < groups; ++i) {
+            const DuplicateGroup& group = ro.duplicates->groups[i];
+            const u64 waste = group.size * (group.nodes.size() - 1);
+            const size_t paths = std::min<size_t>(group.nodes.size(), 20);
+            for (size_t j = 0; j < paths; ++j) {
+                out += "<tr><td><code>" + html_escape(t.path_of(group.nodes[j])) +
+                       "</code></td>";
+                out += "<td class=\"num\">" + fmt_bytes(group.size) + "</td>";
+                out += "<td class=\"num\">" + std::to_string(group.nodes.size()) + "</td>";
+                out += "<td class=\"num\">" + fmt_bytes(waste) + "</td></tr>\n";
+            }
+        }
+        out += "</tbody></table>\n";
+    }
+
+    if (ro.compare) {
+        out += "<h2>Snapshot compare</h2>\n";
+        out += "<p>Baseline: <code>" + html_escape(ro.compare->baseline) + "</code></p>\n";
+        out += "<table><tbody>\n";
+        out += "<tr><th>Added</th><td class=\"num\">" + fmt_int(ro.compare->added.size()) +
+               " files, +" + fmt_bytes(ro.compare->added_bytes) + "</td></tr>\n";
+        out += "<tr><th>Removed</th><td class=\"num\">" + fmt_int(ro.compare->removed.size()) +
+               " files, -" + fmt_bytes(ro.compare->removed_bytes) + "</td></tr>\n";
+        out += "<tr><th>Grown</th><td class=\"num\">" + fmt_int(ro.compare->grown.size()) +
+               " files, +" + fmt_bytes(ro.compare->grown_bytes) + "</td></tr>\n";
+        out += "<tr><th>Shrank</th><td class=\"num\">" + fmt_int(ro.compare->shrank.size()) +
+               " files, -" + fmt_bytes(ro.compare->shrank_bytes) + "</td></tr>\n";
+        out += "</tbody></table>\n";
+
+        auto append_compare_table = [&](const char* title,
+                                        const std::vector<CompareEntry>& entries) {
+            if (entries.empty()) return;
+            out += std::string("<h3>") + title + "</h3>\n";
+            out += "<table><thead><tr><th>Path</th><th class=\"num\">Before</th>";
+            out += "<th class=\"num\">After</th></tr></thead><tbody>\n";
+            const size_t limit = std::min<size_t>(entries.size(),
+                                                  ro.top > 0 ? ro.top : 15);
+            for (size_t i = 0; i < limit; ++i) {
+                const CompareEntry& e = entries[i];
+                out += "<tr><td><code>" + html_escape(e.path) + "</code></td>";
+                out += "<td class=\"num\">" +
+                       (e.before ? fmt_bytes(e.before) : std::string("-")) + "</td>";
+                out += "<td class=\"num\">" +
+                       (e.after ? fmt_bytes(e.after) : std::string("-")) + "</td></tr>\n";
+            }
+            out += "</tbody></table>\n";
+        };
+        append_compare_table("Added files", ro.compare->added);
+        append_compare_table("Removed files", ro.compare->removed);
+        append_compare_table("Grown files", ro.compare->grown);
+        append_compare_table("Shrank files", ro.compare->shrank);
+    }
+
     out += "</body>\n</html>\n";
     return out;
+}
+
+void append_duplicates_text(std::string& out, const Tree& t, const DuplicateResult& d) {
+    out += tr("\nduplicate files\n", "\n重复文件\n");
+    if (d.groups.empty()) {
+        out += tr("  none\n", "  没有\n");
+        return;
+    }
+
+    out += "  " + fmt_int(static_cast<u64>(d.groups.size())) + tr(" groups, ", " 组，可回收 ") +
+           fmt_bytes(d.wasted_bytes) + "\n";
+    const size_t limit = std::min<size_t>(d.groups.size(), 100);
+    for (size_t i = 0; i < limit; ++i) {
+        const DuplicateGroup& group = d.groups[i];
+        const u64 waste = group.size * (group.nodes.size() - 1);
+        out += "  " + fmt_bytes(group.size) + " x" + std::to_string(group.nodes.size()) +
+               tr("  waste ", "  浪费 ") + fmt_bytes(waste) + "\n";
+        const size_t paths = std::min<size_t>(group.nodes.size(), 20);
+        for (size_t j = 0; j < paths; ++j) {
+            out += "    " + elide_middle(t.path_of(group.nodes[j]), 110) + "\n";
+        }
+        if (group.nodes.size() > paths) {
+            out += tr("    ... ", "    … 还有 ") + fmt_int(group.nodes.size() - paths) +
+                   tr(" more\n", " 项\n");
+        }
+    }
+    if (d.groups.size() > limit || d.truncated) out += tr("  ... truncated\n", "  … 已截断\n");
+}
+
+void append_duplicates_json(std::string& out, const Tree& t, const DuplicateResult& d) {
+    out += ",\"duplicate_waste\":" + std::to_string(d.wasted_bytes);
+    out += ",\"duplicate_groups\":[";
+    for (size_t i = 0; i < d.groups.size(); ++i) {
+        const DuplicateGroup& group = d.groups[i];
+        if (i) out.push_back(',');
+        out += "{\"bytes\":" + std::to_string(group.size);
+        out += ",\"waste\":" + std::to_string(group.size * (group.nodes.size() - 1));
+        out += ",\"paths\":[";
+        for (size_t j = 0; j < group.nodes.size(); ++j) {
+            if (j) out.push_back(',');
+            const std::string path = t.path_of(group.nodes[j]);
+            json_escape(out, path.data(), path.size());
+        }
+        out += "]}";
+    }
+    out += "]";
+}
+
+void append_compare_text(std::string& out, const CompareResult& c) {
+    out += tr("\nsnapshot compare\n", "\n快照对比\n");
+    out += std::string(tr("  baseline ", "  基线 ")) + c.baseline + "\n";
+    out += std::string(tr("  added    ", "  新增     ")) +
+           fmt_int(static_cast<u64>(c.added.size())) + tr(" files  +", " 个文件  +") +
+           fmt_bytes(c.added_bytes) + "\n";
+    out += std::string(tr("  removed  ", "  删除     ")) +
+           fmt_int(static_cast<u64>(c.removed.size())) + tr(" files  -", " 个文件  -") +
+           fmt_bytes(c.removed_bytes) + "\n";
+    out += std::string(tr("  grown    ", "  增大     ")) +
+           fmt_int(static_cast<u64>(c.grown.size())) + tr(" files  +", " 个文件  +") +
+           fmt_bytes(c.grown_bytes) + "\n";
+    out += std::string(tr("  shrank   ", "  缩小     ")) +
+           fmt_int(static_cast<u64>(c.shrank.size())) + tr(" files  -", " 个文件  -") +
+           fmt_bytes(c.shrank_bytes) + "\n";
+
+    auto append_entries = [&](const char* title, const std::vector<CompareEntry>& entries) {
+        if (entries.empty()) return;
+        out += std::string("  ") + title + "\n";
+        const size_t limit = std::min<size_t>(entries.size(), 15);
+        for (size_t i = 0; i < limit; ++i) {
+            const CompareEntry& e = entries[i];
+            char line[800];
+            if (e.before == 0) {
+                std::snprintf(line, sizeof(line), "    +%12s  %s\n",
+                              fmt_bytes(e.after).c_str(), elide_middle(e.path, 100).c_str());
+            } else if (e.after == 0) {
+                std::snprintf(line, sizeof(line), "    -%12s  %s\n",
+                              fmt_bytes(e.before).c_str(), elide_middle(e.path, 100).c_str());
+            } else {
+                std::snprintf(line, sizeof(line), "    %12s -> %12s  %s\n",
+                              fmt_bytes(e.before).c_str(), fmt_bytes(e.after).c_str(),
+                              elide_middle(e.path, 100).c_str());
+            }
+            out += line;
+        }
+        if (entries.size() > limit) {
+            out += tr("    ... ", "    … 还有 ") + fmt_int(entries.size() - limit) +
+                   tr(" more\n", " 项\n");
+        }
+    };
+    append_entries(tr("added", "新增"), c.added);
+    append_entries(tr("removed", "删除"), c.removed);
+    append_entries(tr("grown", "增大"), c.grown);
+    append_entries(tr("shrank", "缩小"), c.shrank);
+}
+
+void append_compare_json(std::string& out, const CompareResult& c) {
+    out += ",\"compare\":{\"baseline\":";
+    json_escape(out, c.baseline.data(), c.baseline.size());
+    out += ",\"added_bytes\":" + std::to_string(c.added_bytes);
+    out += ",\"removed_bytes\":" + std::to_string(c.removed_bytes);
+    out += ",\"grown_bytes\":" + std::to_string(c.grown_bytes);
+    out += ",\"shrank_bytes\":" + std::to_string(c.shrank_bytes);
+    out += ",\"compared_files\":" + std::to_string(c.compared_files);
+
+    auto append_entries = [&](const char* key, const std::vector<CompareEntry>& entries) {
+        out += ",\"" + std::string(key) + "\":[";
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (i) out.push_back(',');
+            out += "{\"path\":";
+            json_escape(out, entries[i].path.data(), entries[i].path.size());
+            out += ",\"before\":" + std::to_string(entries[i].before);
+            out += ",\"after\":" + std::to_string(entries[i].after) + "}";
+        }
+        out += "]";
+    };
+    append_entries("added", c.added);
+    append_entries("removed", c.removed);
+    append_entries("grown", c.grown);
+    append_entries("shrank", c.shrank);
+    out += "}";
 }
 
 bool write_output(const std::string& out, const std::string& path) {
@@ -277,7 +503,8 @@ bool write_output(const std::string& out, const std::string& path) {
     FILE* f = nullptr;
     fopen_s(&f, path.c_str(), "wb");
     if (!f) {
-        std::fprintf(stderr, "size: cannot write %s\n", path.c_str());
+        std::fprintf(stderr, tr("size: cannot write %s\n", "size: 无法写入 %s\n"),
+                     path.c_str());
         return false;
     }
     std::fwrite(out.data(), 1, out.size(), f);
@@ -348,8 +575,10 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
             json_escape(out, p.data(), p.size());
             out += ",\"bytes\":" + std::to_string(t.size(dirs[i])) + "}";
         }
-        out += "]}";
-        out.push_back('\n');
+        out += "]";
+        if (ro.duplicates) append_duplicates_json(out, t, *ro.duplicates);
+        if (ro.compare) append_compare_json(out, *ro.compare);
+        out += "}\n";
         return write_output(out, ro.output);
     }
 
@@ -363,47 +592,60 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
         return write_output(out, ro.output);
     }
 
-    std::snprintf(line, sizeof(line), "target   %s\n", target.c_str());
+    std::snprintf(line, sizeof(line), ss::tr("target   %s\n", "目标     %s\n"),
+                  target.c_str());
     out += line;
-    std::snprintf(line, sizeof(line), "method   %s\n",
-                  st.method[0] == 'm' ? "MFT direct read ($MFT, no directory walk)"
-                                      : "directory walk (NtQueryDirectoryFile)");
+    std::snprintf(line, sizeof(line), ss::tr("method   %s\n", "方法     %s\n"),
+                  st.method[0] == 'm'
+                      ? tr("MFT direct read ($MFT, no directory walk)",
+                           "直接读取 $MFT（不遍历目录）")
+                      : tr("directory walk (NtQueryDirectoryFile)",
+                           "目录遍历（NtQueryDirectoryFile）"));
     out += line;
-    std::snprintf(line, sizeof(line), "files    %s    dirs %s\n", fmt_int(file_count).c_str(),
-                  fmt_int(dir_count).c_str());
+    std::snprintf(line, sizeof(line),
+                  ss::tr("files    %s    dirs %s\n", "文件     %s    目录 %s\n"),
+                  fmt_int(file_count).c_str(), fmt_int(dir_count).c_str());
     out += line;
-    std::snprintf(line, sizeof(line), "size     %s%s\n", fmt_bytes(total).c_str(),
-                  so.logical ? " (logical)" : " (allocated)");
+    std::snprintf(line, sizeof(line), ss::tr("size     %s%s\n", "大小     %s%s\n"),
+                  fmt_bytes(total).c_str(),
+                  so.logical ? tr(" (logical)", "（逻辑）") : tr(" (allocated)", "（占用）"));
     out += line;
 
     const double rate =
         st.seconds > 0 ? static_cast<double>(file_count + dir_count) / st.seconds : 0.0;
-    std::snprintf(line, sizeof(line), "time     %s    %s entries/s\n",
+    std::snprintf(line, sizeof(line), ss::tr("time     %s    %s entries/s\n",
+                                             "耗时     %s    %s 条目/秒\n"),
                   fmt_duration(st.seconds).c_str(), fmt_rate(rate).c_str());
     out += line;
 
     if (st.method[0] == 'm' && st.mft_bytes_read) {
         const double mb = static_cast<double>(st.mft_bytes_read) / (1024.0 * 1024.0);
         const double mbps = st.seconds > 0 ? mb / st.seconds : 0.0;
-        std::snprintf(line, sizeof(line), "$MFT     %.1f MB read (%.1f MB/s)\n", mb, mbps);
+        std::snprintf(line, sizeof(line),
+                      ss::tr("$MFT     %.1f MB read (%.1f MB/s)\n",
+                             "$MFT     %.1f MB 读取（%.1f MB/s）\n"),
+                      mb, mbps);
         out += line;
     }
     if (st.hardlink_aliases || st.reparse || st.orphans || st.errors || st.bad_records ||
         st.attr_list_records) {
-        std::snprintf(line, sizeof(line),
-                      "notes    %llu hard link aliases, %llu reparse points, %llu errors, "
-                      "%llu orphans, %llu bad records, %llu extended records\n",
-                      static_cast<unsigned long long>(st.hardlink_aliases),
-                      static_cast<unsigned long long>(st.reparse),
-                      static_cast<unsigned long long>(st.errors),
-                      static_cast<unsigned long long>(st.orphans),
-                      static_cast<unsigned long long>(st.bad_records),
-                      static_cast<unsigned long long>(st.attr_list_records));
+        std::snprintf(
+            line, sizeof(line),
+            ss::tr("notes    %llu hard link aliases, %llu reparse points, %llu errors, "
+                   "%llu orphans, %llu bad records, %llu extended records\n",
+                   "注       %llu 条硬链接别名，%llu 个重解析点，%llu 个错误，"
+                   "%llu 个孤立记录，%llu 条损坏记录，%llu 条扩展记录\n"),
+            static_cast<unsigned long long>(st.hardlink_aliases),
+            static_cast<unsigned long long>(st.reparse),
+            static_cast<unsigned long long>(st.errors),
+            static_cast<unsigned long long>(st.orphans),
+            static_cast<unsigned long long>(st.bad_records),
+            static_cast<unsigned long long>(st.attr_list_records));
         out += line;
     }
 
     if (ro.top > 0) {
-        out += "\ndirectories\n";
+        out += tr("\ndirectories\n", "\n目录\n");
         for (u32 n : top_in_subtree(t, root, true, ro.top)) {
             if (!ro.show_meta && (t.flags(n) & NF_META)) continue;
             const double pct =
@@ -416,7 +658,7 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
             out += line;
         }
 
-        out += "\nfiles\n";
+        out += tr("\nfiles\n", "\n文件\n");
         for (u32 n : top_in_subtree(t, root, false, ro.top)) {
             if (!ro.show_meta && (t.flags(n) & NF_META)) continue;
             const std::string sz = fmt_bytes(t.size(n));
@@ -467,13 +709,17 @@ bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,
             }
             if (truncated) {
                 std::snprintf(line, sizeof(line),
-                              "%s\xE2\x94\x94\xE2\x94\x80 ... %s more\n", prefix.c_str(),
-                              fmt_int(kids.size() - ro.per_level).c_str());
+                              tr("%s\xE2\x94\x94\xE2\x94\x80 ... %s more\n",
+                                 "%s\xE2\x94\x94\xE2\x94\x80 … 还有 %s 项\n"),
+                              prefix.c_str(), fmt_int(kids.size() - ro.per_level).c_str());
                 out += line;
             }
         };
         render(root, "", 0);
     }
+
+    if (ro.duplicates) append_duplicates_text(out, t, *ro.duplicates);
+    if (ro.compare) append_compare_text(out, *ro.compare);
 
     return write_output(out, ro.output);
 }

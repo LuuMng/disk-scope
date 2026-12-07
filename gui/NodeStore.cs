@@ -50,21 +50,21 @@ public sealed class NodeStore
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                                       1 << 20, FileOptions.SequentialScan);
         if (fs.Length < 16 || fs.Length > int.MaxValue - 16)
-            throw new InvalidDataException("树文件大小异常");
+            throw new InvalidDataException(Strings.TreeFileSizeInvalid);
 
         using var br = new BinaryReader(fs, Encoding.UTF8, leaveOpen: true);
         var magic = br.ReadBytes(4);
         if (magic.Length != 4 || magic[0] != (byte)'S' || magic[1] != (byte)'Z' ||
             magic[2] != (byte)'E' || magic[3] != (byte)'X')
-            throw new InvalidDataException("不是 size 导出的树文件");
+            throw new InvalidDataException(Strings.NotTreeFile);
 
         var version = br.ReadUInt32();
-        if (version != 1) throw new InvalidDataException($"不支持的树格式版本 {version}");
+        if (version != 1) throw new InvalidDataException(Strings.UnsupportedVersion((int)version));
 
         var count = br.ReadInt32();
         var root = br.ReadInt32();
         if (count <= 0 || count > 200_000_000 || root < 0 || root >= count)
-            throw new InvalidDataException("树节点数量异常");
+            throw new InvalidDataException(Strings.NodeCountInvalid);
 
         var parent = new int[count];
         var size = new long[count];
@@ -82,7 +82,7 @@ public sealed class NodeStore
             flags[i] = br.ReadByte();
             var len = br.ReadUInt16();
             if (poolLen + len > pool.Length)
-                throw new InvalidDataException("名字池越界");
+                throw new InvalidDataException(Strings.NamePoolOverflow);
             br.ReadExactly(pool.AsSpan(poolLen, len));
             nameOff[i] = poolLen;
             nameLen[i] = len;

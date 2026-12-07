@@ -50,7 +50,7 @@ public static class ScanRunner
             {
                 UseShellExecute = true,
                 Verb = "runas",
-                Arguments = "--elevated",
+                Arguments = $"--elevated --lang {Strings.CliLanguage}",
             });
             return true;
         }
@@ -80,6 +80,8 @@ public static class ScanRunner
         psi.ArgumentList.Add("-m");
         psi.ArgumentList.Add("auto");
         psi.ArgumentList.Add("--progress");
+        psi.ArgumentList.Add("--lang");
+        psi.ArgumentList.Add(Strings.CliLanguage);
         psi.ArgumentList.Add("-t");
         psi.ArgumentList.Add("8");
         psi.ArgumentList.Add("--export");
@@ -90,7 +92,7 @@ public static class ScanRunner
         var sw = Stopwatch.StartNew();
         using var process = Process.Start(psi);
         if (process is null)
-            return new ScanOutcome(false, "无法启动 size.exe", treeFile, 0);
+            return new ScanOutcome(false, Strings.CannotStartCli, treeFile, 0);
 
         using var registration = ct.Register(() => TryKill(process));
         try
@@ -130,7 +132,7 @@ public static class ScanRunner
             if (process.ExitCode != 0 || !File.Exists(treeFile))
             {
                 var message = report.ToString().Trim();
-                if (message.Length == 0) message = $"size.exe 退出码 {process.ExitCode}";
+                if (message.Length == 0) message = Strings.ExitCode(process.ExitCode);
                 TryDelete(treeFile);
                 return new ScanOutcome(false, message, treeFile, sw.Elapsed.TotalSeconds);
             }

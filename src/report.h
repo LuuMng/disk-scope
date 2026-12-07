@@ -6,6 +6,9 @@
 
 namespace ss {
 
+struct DuplicateResult;
+struct CompareResult;
+
 enum class ReportFormat { Text, Json, Csv, Html };
 
 struct ReportOptions {
@@ -17,6 +20,8 @@ struct ReportOptions {
     std::string output;  // empty writes to stdout
     bool show_tree = true;
     bool show_meta = false;
+    const DuplicateResult* duplicates = nullptr;
+    const CompareResult* compare = nullptr;
 };
 
 bool print_report(const ScanResult& res, u32 root, const ReportOptions& ro,

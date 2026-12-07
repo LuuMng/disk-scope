@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cli:
+    name: CLI (build + tests)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build/ci -A x64
+
+      - name: Build
+        run: cmake --build build/ci --config Release
+
+      - name: Unit tests
+        run: ctest --test-dir build/ci -C Release --output-on-failure
+
+      - name: Smoke test reports
+        shell: pwsh
+        run: |
+          $cli = Join-Path $PWD "build/ci/Release/size.exe"
+          if (-not (Test-Path $cli)) { throw "size.exe was not produced" }
+
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          Set-Content -Path smoke/a.txt -Value "identical payload"
+          Copy-Item smoke/a.txt smoke/b.txt
+          Set-Content -Path smoke/uniq.txt -Value "something else"
+
+          & $cli --dupes -n 1 -d 0 -t 0 --no-progress --format json -o smoke/report.json smoke
+          if ($LASTEXITCODE -ne 0) { throw "size.exe --dupes failed" }
+
+          python -c "import json; d=json.load(open(r'smoke/report.json',encoding='utf-8')); assert d['duplicate_waste'] > 0, 'no duplicates found'; assert d['duplicate_groups'][0]['bytes'] > 0; print('json ok, waste', d['duplicate_waste'])"
+
+          & $cli --snapshot smoke/base.snap -d 0 -t 0 --no-progress smoke
+          if ($LASTEXITCODE -ne 0) { throw "size.exe --snapshot failed" }
+          Add-Content -Path smoke/a.txt -Value "and a little more"
+          & $cli --compare smoke/base.snap -d 0 -t 0 --no-progress --format json -o smoke/compare.json smoke
+          if ($LASTEXITCODE -ne 0) { throw "size.exe --compare failed" }
+
+          python -c "import json; d=json.load(open(r'smoke/compare.json',encoding='utf-8')); assert d['compare']['grown_bytes'] > 0, d['compare']; print('compare ok, grew', d['compare']['grown_bytes'])"
+
+      - name: Smoke test CSV and HTML
+        shell: pwsh
+        run: |
+          $cli = Join-Path $PWD "build/ci/Release/size.exe"
+          & $cli -d 0 -t 0 --no-progress --format csv -o smoke/report.csv smoke
+          if ($LASTEXITCODE -ne 0) { throw "csv export failed" }
+          if (-not (Select-String -Path smoke/report.csv -Pattern "^summary," -Quiet)) {
+            throw "csv is missing the summary row"
+          }
+          & $cli -d 0 -t 0 --no-progress --format html -o smoke/report.html smoke
+          if ($LASTEXITCODE -ne 0) { throw "html export failed" }
+          if (-not (Select-String -Path smoke/report.html -Pattern "<html" -Quiet)) {
+            throw "html report looks empty"
+          }
+
+  gui:
+    name: GUI (dotnet build)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build
+        run: dotnet build gui/SizeGui.csproj -c Release --nologo

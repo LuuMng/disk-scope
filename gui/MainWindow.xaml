@@ -325,7 +325,8 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Column="0" Text="路径" Foreground="{DynamicResource MutedBrush}"
+                <TextBlock x:Name="PathLabel" Grid.Column="0" Text="路径"
+                           Foreground="{DynamicResource MutedBrush}"
                            FontSize="12" VerticalAlignment="Center" Margin="2,0,12,0" />
 
                 <TextBox x:Name="PathBox" Grid.Column="1" Style="{StaticResource InputBox}"
@@ -415,9 +416,10 @@
                     <Canvas x:Name="TreemapCanvas" ClipToBounds="True" Background="Transparent" />
                     <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center"
                                 VerticalAlignment="Center" IsHitTestVisible="False">
-                        <TextBlock Text="还没有数据" FontSize="15" FontWeight="SemiBold"
+                        <TextBlock x:Name="EmptyTitle" Text="还没有数据" FontSize="15"
+                                   FontWeight="SemiBold"
                                    Foreground="{DynamicResource SubtleBrush}" HorizontalAlignment="Center" />
-                        <TextBlock Text="选择文件夹后点击“扫描”，面积代表占用大小"
+                        <TextBlock x:Name="EmptySubtitle" Text="选择文件夹后点击“扫描”，面积代表占用大小"
                                    FontSize="12.5" Margin="0,6,0,0"
                                    Foreground="{DynamicResource FaintBrush}" HorizontalAlignment="Center" />
                     </StackPanel>
@@ -435,7 +437,8 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="筛选" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                        <TextBlock x:Name="FilterLabel" Text="筛选" FontSize="12"
+                                   Foreground="{DynamicResource MutedBrush}"
                                    VerticalAlignment="Center" Margin="2,0,10,0" />
                         <Grid Grid.Column="1">
                             <TextBox x:Name="SearchBox" Style="{StaticResource InputBox}"
@@ -454,10 +457,11 @@
                             <ColumnDefinition Width="104" />
                             <ColumnDefinition Width="62" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="名称" FontSize="11.5" Foreground="{DynamicResource SubtleBrush}" />
-                        <TextBlock Grid.Column="1" Text="大小" FontSize="11.5"
+                        <TextBlock x:Name="NameHeader" Text="名称" FontSize="11.5"
+                                   Foreground="{DynamicResource SubtleBrush}" />
+                        <TextBlock x:Name="SizeHeader" Grid.Column="1" Text="大小" FontSize="11.5"
                                    Foreground="{DynamicResource SubtleBrush}" HorizontalAlignment="Right" />
-                        <TextBlock Grid.Column="2" Text="占比" FontSize="11.5"
+                        <TextBlock x:Name="ShareHeader" Grid.Column="2" Text="占比" FontSize="11.5"
                                    Foreground="{DynamicResource SubtleBrush}" HorizontalAlignment="Right"
                                    Margin="0,0,4,0" />
                     </Grid>

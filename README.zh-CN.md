@@ -12,13 +12,16 @@ Windows 磁盘空间分析工具。图形界面用矩形面积图展示目录和
 - 按名称筛选当前目录（`Ctrl+F`），目录树和面积图同步过滤
 - 右键菜单：打开、在资源管理器中显示、复制路径、删除到回收站、属性
 - 命令行扫描、排序、限制深度，支持文本/JSON/CSV/HTML 报告导出
+- 重复文件检测：按 SHA-256 归并内容完全相同的文件（只读取大小相同的文件），给出可回收空间
+- 快照对比：保存扫描快照，之后再扫一次即可看出新增、删除、变大、变小
+- 中英文界面跟随 Windows 显示语言（可用 `--lang` 覆盖）
 - 标准权限遍历磁盘；管理员模式读取 NTFS `$MFT` 以加快全盘扫描
 - 日间 / 夜间 / 跟随系统主题；Windows 11 22H2 以上启用 Mica 材质
 - 单文件自包含 GUI 与静态链接 C++ 运行库的 CLI，解压即用
 
 ## 下载与快速开始
 
-从 [Releases](https://github.com/LuuMng/disk-scope/releases) 下载 `Size-1.0.1-win-x64.zip`，解压后双击 `SizeGui.exe`，选择磁盘或文件夹并点击“扫描”。
+从 [Releases](https://github.com/LuuMng/disk-scope/releases) 下载 `Size-1.1.0-win-x64.zip`，解压后双击 `SizeGui.exe`，选择磁盘或文件夹并点击“扫描”。
 
 系统要求：Windows 10 1809 或更高版本（Windows 11 效果最佳）。无需安装依赖，也无需管理员权限。
 
@@ -35,6 +38,7 @@ size.exe F:\ -m mft          强制走 $MFT（等价于管理员模式）
 size.exe <路径> -t 20 -d 2   只看前 20 项、深度 2
 size.exe <路径> -o out.txt   输出文本报告到文件
 size.exe <路径> -o out.csv   输出 CSV（格式按扩展名推断）
+size.exe <路径> --dupes      归并内容相同的文件并给出可回收空间
 size.exe -h                  查看全部参数
 ```
 
@@ -45,6 +49,41 @@ size.exe C:\Users -o report.csv
 size.exe C:\Users -o report.html --format html
 size.exe C:\ -j > report.json
 ```
+
+### 重复文件
+
+`--dupes` 只对“大小出现两次以上”的文件计算哈希，所以全盘扫描通常只需要读取很小一部分数据。最小阈值取 `-n`，默认 1 KB。
+
+```text
+size.exe D:\photos --dupes -n 1M
+size.exe D:\ --dupes -o dupes.json --format json
+```
+
+每组只列一次文件清单，可回收总量按每个多余副本累加。
+
+### 快照对比
+
+`--snapshot` 把扫描到的子树写成二进制快照，`--compare` 用之后的扫描与之对比。路径按扫描根目录比较，因此两次要扫描同一个目录。
+
+```text
+size.exe D:\projects --snapshot before.snap
+size.exe D:\projects --compare before.snap
+size.exe D:\projects --compare before.snap -o changes.html --format html
+```
+
+文本报告会列出新增、删除、变大、变小最多的文件，JSON/CSV/HTML 携带同样的数据。快照缺失或损坏时退出码为 1。
+
+## 界面语言
+
+命令行和图形界面都跟随 Windows 显示语言：中文系统使用简体中文，其他语言使用英文。需要时可按次覆盖：
+
+```text
+size.exe --lang zh
+size.exe --lang en --dupes D:\photos
+SizeGui.exe --lang en
+```
+
+也可以用环境变量 `SIZE_LANG=zh|en`。JSON、CSV、HTML 等机器可读格式固定为英文，避免脚本解析随语言漂移。
 
 ## 权限说明
 
@@ -64,15 +103,19 @@ size.exe C:\ -j > report.json
 build.bat         :: 构建命令行 size.exe（Release，静态 CRT）
 build.bat gui     :: 构建图形界面
 build.bat asan    :: 构建 AddressSanitizer 版本，用于调试
-pack.bat          :: 构建并打包为 Size-1.0.1-win-x64.zip
+test.bat          :: 构建并运行命令行单元测试
+pack.bat          :: 构建并打包为 Size-1.1.0-win-x64.zip
 ```
 
-也可以用 CMake 构建命令行部分：
+也可以用 CMake 构建命令行部分，并通过 CTest 运行测试：
 
 ```bat
 cmake -S . -B out -A x64
 cmake --build out --config Release
+ctest --test-dir out -C Release --output-on-failure
 ```
+
+GitHub Actions 在 `windows-latest` 上执行同样的步骤，另外还会 `dotnet build` 图形界面，并跑 JSON/CSV/HTML、重复文件、快照对比的冒烟测试，工作流在 `.github/workflows/ci.yml`。
 
 ## 可复现基准
 
@@ -95,8 +138,10 @@ cmake --build out --config Release
 ```text
 src/            命令行程序 C++ 源码
 gui/            WPF 图形界面源码
+tests/          命令行单元测试（不依赖第三方框架）
 benchmark.ps1   CLI 耗时基准脚本
 build.bat       CLI / GUI / ASan 构建脚本
+test.bat        单元测试构建与运行
 pack.bat        发布打包脚本
 ```
 

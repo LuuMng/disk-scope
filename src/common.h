@@ -56,6 +56,9 @@ std::string fmt_duration(double sec);   // 1.24 s
 std::string fmt_rate(double per_sec);   // 812,345
 std::string win_error(DWORD code);      // "系统找不到指定的文件。 (2)"
 
+// "1024", "100M", "1.5 GiB" style sizes; false when the text is malformed.
+bool parse_size(const std::string& text, u64& out);
+
 // --------------------------------------------------------------- little endian
 
 inline u16 rd16(const void* p) { u16 v; std::memcpy(&v, p, 2); return v; }

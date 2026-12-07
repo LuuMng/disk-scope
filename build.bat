@@ -15,7 +15,7 @@ if errorlevel 1 exit /b 1
 
 pushd "%~dp0"
 if not exist build mkdir build
-set "SRC=src\main.cpp src\common.cpp src\tree.cpp src\mft.cpp src\walk.cpp src\report.cpp"
+set "SRC=src\main.cpp src\common.cpp src\tree.cpp src\mft.cpp src\walk.cpp src\report.cpp src\dupes.cpp src\snapshot.cpp src\lang.cpp"
 
 if /i "%~1"=="gui" goto gui_build
 if /i "%~1"=="asan" goto asan_build
