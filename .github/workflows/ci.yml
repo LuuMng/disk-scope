@@ -121,6 +121,38 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "non-ASCII output path failed" }
           if (-not (Test-Path -LiteralPath "$dir/报告.csv")) { throw "UTF-8 output path was mangled" }
 
+  asan:
+    name: CLI (AddressSanitizer)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.2.2
+        with:
+          persist-credentials: false
+
+      # Same commands as "build.bat asan", spelled out so the toolchain has to
+      # be discovered rather than assumed.
+      - name: Build and run under ASan
+        shell: cmd
+        run: |
+          set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+          for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+          if not defined VSDIR exit /b 1
+          call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul
+          if errorlevel 1 exit /b 1
+          if not exist build\asan\obj mkdir build\asan\obj
+          cl /nologo /std:c++20 /utf-8 /W4 /permissive- /EHsc /Od /Zi /MD /fsanitize=address /DUNICODE /D_UNICODE /I src /Fo:build\asan\obj\ /Fd:build\asan\tests.pdb /Fe:build\asan\size_tests.exe tests\test_main.cpp src\common.cpp src\tree.cpp src\snapshot.cpp src\dupes.cpp src\lang.cpp /link bcrypt.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /utf-8 /W4 /permissive- /EHsc /Od /Zi /MD /fsanitize=address /DUNICODE /D_UNICODE /I src /Fo:build\asan\obj\ /Fd:build\asan\cli.pdb /Fe:build\asan\size_asan.exe src\main.cpp src\common.cpp src\tree.cpp src\mft.cpp src\walk.cpp src\report.cpp src\dupes.cpp src\snapshot.cpp src\lang.cpp /link ntdll.lib bcrypt.lib
+          if errorlevel 1 exit /b 1
+          for /d %%d in ("%VSDIR%\VC\Tools\MSVC\*") do if exist "%%d\bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64.dll" copy /y "%%d\bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64.dll" build\asan\ >nul 2>&1
+          for /d %%d in ("%VSDIR%\VC\Tools\MSVC\*") do if exist "%%d\bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64_thunk.dll" copy /y "%%d\bin\Hostx64\x64\clang_rt.asan_dynamic-x86_64_thunk.dll" build\asan\ >nul 2>&1
+          build\asan\size_tests.exe
+          if errorlevel 1 exit /b 1
+          build\asan\size_asan.exe --self-test
+          if errorlevel 1 exit /b 1
+          build\asan\size_asan.exe --lang en -d 0 -t 0 --no-progress --format json -o build\asan\report.json .
+          if errorlevel 1 exit /b 1
+
   gui:
     name: GUI (dotnet build)
     runs-on: windows-latest

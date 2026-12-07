@@ -9,6 +9,7 @@ public partial class App : Application
         // Language first: the window title and every label read from it during
         // StartupUri, and the CLI is spawned with the matching locale.
         Strings.Initialize(e.Args);
+        ScanRunner.CleanupStaleTemp();
 
         // Runs before StartupUri creates the window, so the first paint already
         // uses the saved palette.

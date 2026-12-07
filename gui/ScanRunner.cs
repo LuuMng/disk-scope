@@ -165,6 +165,36 @@ public static class ScanRunner
         }
     }
 
+    /// <summary>
+    /// Removes scratch directories left behind by a crash. They hold a full
+    /// file-name listing, so they should not pile up in <c>%TEMP%</c>.
+    /// </summary>
+    public static void CleanupStaleTemp()
+    {
+        try
+        {
+            var temp = Path.GetTempPath();
+            foreach (var dir in Directory.EnumerateDirectories(temp, "sizegui-*"))
+            {
+                try
+                {
+                    if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(dir) <
+                        TimeSpan.FromDays(7))
+                        continue;
+                    Directory.Delete(dir, recursive: true);
+                }
+                catch
+                {
+                    // Another instance may still own it; try again next launch.
+                }
+            }
+        }
+        catch
+        {
+            // An unreadable %TEMP% is not worth failing startup over.
+        }
+    }
+
     public static void TryDelete(string path)
     {
         try
